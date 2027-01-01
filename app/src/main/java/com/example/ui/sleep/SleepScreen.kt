@@ -481,11 +481,6 @@ fun SleepScreen(
                                         style = MaterialTheme.typography.headlineMediumEmphasized,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    Text(
-                                        text = stringResource(R.string.sleep_idle_subtitle),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
                                 }
                             }
                         }

@@ -33,7 +33,6 @@
     <string name="goals_section_paused">Paused</string>
     <string name="goals_section_completed">Completed</string>
     <string name="goals_empty_title">No goals</string>
-    <string name="goals_empty_subtitle">Dates, deadlines, or daily windows.</string>
     <string name="goal_field_name">Goal name</string>
     <string name="goal_field_category">Category label (optional)</string>
     <string name="goal_field_notes">Notes (optional)</string>
@@ -88,7 +87,6 @@
     <string name="trackers_new">New tracker</string>
     <string name="trackers_edit">Edit tracker</string>
     <string name="trackers_empty_title">No trackers</string>
-    <string name="trackers_empty_subtitle">Elapsed counters persisted offline.</string>
     <string name="tracker_field_name">Tracker name</string>
     <string name="tracker_field_category">Category label (optional)</string>
     <string name="tracker_field_notes">Notes (optional)</string>
@@ -122,7 +120,6 @@
     <string name="sleep_stop_tracking">Stop</string>
     <string name="sleep_disclaimer">On-device estimate only. Not a medical device. Raw audio is never saved.</string>
     <string name="sleep_idle_title">Ready</string>
-    <string name="sleep_idle_subtitle">Offline sensors + mic RMS</string>
     <string name="sleep_service_channel_name">Sleep Tracking</string>
     <string name="sleep_service_channel_desc">Shows live status while Tempo monitors on-device sensors offline.</string>
     <string name="sleep_notif_title">Sleep tracking active</string>
@@ -232,7 +229,6 @@
     <string name="records_summary_trackers">Trackers</string>
     <string name="records_summary_avg_sleep">Avg sleep</string>
     <string name="records_empty_title">No records</string>
-    <string name="records_empty_subtitle">Events and sessions appear here.</string>
     <string name="records_edit_note">Edit note</string>
     <string name="records_delete_message">Removes this record from local history.</string>
     <string name="records_updated_snackbar">Record updated</string>

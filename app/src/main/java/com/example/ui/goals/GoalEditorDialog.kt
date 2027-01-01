@@ -191,7 +191,6 @@ fun GoalEditorDialog(
                                         }
                                     },
                                     shapes = shapes,
-                                    modifier = Modifier.weight(1f),
                                 ) {
                                     Text(
                                         text = label,

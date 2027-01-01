@@ -1,0 +1,6 @@
+{
+  "name": "Tempo",
+  "description": "100% offline goal countdowns, elapsed-time trackers, on-device sensor sleep tracking, and unified activity records.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

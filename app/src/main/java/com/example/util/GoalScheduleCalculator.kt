@@ -332,11 +332,11 @@ object GoalScheduleCalculator {
                     append(context.getString(R.string.goal_schedule_due_format, endDate))
                 }
                 if (windowText != null) {
-                    if (isNotEmpty()) append(" · ")
+                    if (isNotEmpty()) append(", ")
                     append(windowText)
                 }
                 if (goal.repeatDaysMask != 0) {
-                    if (isNotEmpty()) append(" · ")
+                    if (isNotEmpty()) append(", ")
                     append(DateTimeUtils.formatRepeatDays(context, goal.repeatDaysMask))
                 }
             }.ifBlank { context.getString(R.string.goal_schedule_hybrid) }

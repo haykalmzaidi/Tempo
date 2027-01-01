@@ -3,18 +3,24 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import android.media.session.MediaSession
+import android.os.SystemClock
 import com.example.data.GoalEntity
 import com.example.data.GoalEventEntity
 import com.example.data.GoalScheduleMode
 import com.example.data.GoalStatus
 import com.example.data.RecordFilter
+import com.example.data.RecordScope
 import com.example.data.SleepSessionEntity
 import com.example.data.TempoRepository
 import com.example.data.TrackerDisplayFormat
 import com.example.data.TrackerEntity
+import com.example.data.TrackerEventType
 import com.example.data.TrackerEventEntity
 import com.example.sleep.LiveSleepState
 import com.example.sleep.SleepTrackerController
+import com.example.media.MediaSessionReader
+import com.example.media.isPlayingMedia
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +33,55 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+private const val MAX_MEDIA_SAMPLE_GAP_MILLIS = 2_000L
+private const val MEDIA_PERSIST_INTERVAL_MILLIS = 5_000L
+private const val MIN_SLEEP_SESSION_FOR_STATS_MILLIS = 10L * 60_000L
+private const val MINUTES_PER_DAY = 1_440
+
+internal fun calculateSleepStartSummary(
+    sessions: List<SleepSessionEntity>,
+    nowMillis: Long,
+): Pair<Int?, Int?> {
+    val recentCutoff = nowMillis - 7L * 24L * 60L * 60L * 1000L
+    val startMinutes = sessions.asSequence()
+        .filter { session ->
+            val end = session.trackingEndMillis
+            end != null &&
+                session.trackingStartMillis in recentCutoff..nowMillis &&
+                end - session.trackingStartMillis >= MIN_SLEEP_SESSION_FOR_STATS_MILLIS
+        }
+        .sortedByDescending { it.trackingStartMillis }
+        .map { session ->
+            Calendar.getInstance().apply { timeInMillis = session.trackingStartMillis }.let {
+                it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)
+            }
+        }
+        .toList()
+    if (startMinutes.isEmpty()) return null to null
+
+    val angles = startMinutes.map { it * 2.0 * PI / MINUTES_PER_DAY }
+    val meanAngle = atan2(angles.sumOf(::sin), angles.sumOf(::cos))
+    val meanMinutes = (meanAngle * MINUTES_PER_DAY / (2.0 * PI)).roundToInt()
+        .let { Math.floorMod(it, MINUTES_PER_DAY) }
+    if (startMinutes.size < 2) return meanMinutes to null
+
+    val spread = sqrt(
+        startMinutes.sumOf { minute ->
+            val difference = (minute - meanMinutes + MINUTES_PER_DAY / 2.0 +
+                MINUTES_PER_DAY) % MINUTES_PER_DAY - MINUTES_PER_DAY / 2.0
+            difference * difference
+        } / startMinutes.size,
+    ).roundToInt()
+    return meanMinutes to spread
+}
 
 sealed interface RecordItem {
     val key: String
@@ -48,6 +103,17 @@ sealed interface RecordItem {
         override val note: String = event.note
     }
 
+    data class TrackerSessionItem(
+        val startedEvent: TrackerEventEntity,
+        val pausedEvent: TrackerEventEntity,
+        val elapsedMillis: Long,
+    ) : RecordItem {
+        override val key: String = "tracker_session_${startedEvent.id}"
+        override val timestampMillis: Long = pausedEvent.timestampMillis
+        override val filterCategory: RecordFilter = RecordFilter.TRACKERS
+        override val note: String = pausedEvent.note
+    }
+
     data class SleepSessionItem(val session: SleepSessionEntity) : RecordItem {
         override val key: String = "sleep_${session.id}"
         override val timestampMillis: Long = session.trackingStartMillis
@@ -60,12 +126,47 @@ data class RecordsSummary(
     val activeGoals: Int = 0,
     val completedGoals: Int = 0,
     val trackerCount: Int = 0,
-    val avgEstimatedSleepMillis: Long? = null,
+    val averageSleepStartMinuteOfDay: Int? = null,
+    val sleepStartSpreadMinutes: Int? = null,
 )
+
+internal fun buildTrackerRecordItems(events: List<TrackerEventEntity>): List<RecordItem> {
+    val pendingStarts = mutableMapOf<Long, TrackerEventEntity>()
+    val records = mutableListOf<RecordItem>()
+
+    events.sortedBy(TrackerEventEntity::timestampMillis).forEach { event ->
+        when (TrackerEventType.valueOf(event.eventType)) {
+            TrackerEventType.CREATED -> Unit
+            TrackerEventType.STARTED -> pendingStarts[event.trackerId] = event
+            TrackerEventType.PAUSED -> {
+                val started = pendingStarts.remove(event.trackerId)
+                if (started == null) {
+                    records += RecordItem.TrackerEventItem(event)
+                } else {
+                    records += RecordItem.TrackerSessionItem(
+                        startedEvent = started,
+                        pausedEvent = event,
+                        elapsedMillis = (event.elapsedMillisAtEvent - started.elapsedMillisAtEvent)
+                            .coerceAtLeast(0L),
+                    )
+                }
+            }
+
+            TrackerEventType.MILESTONE -> records += RecordItem.TrackerEventItem(event)
+            TrackerEventType.RESET -> {
+                pendingStarts.remove(event.trackerId)
+                records += RecordItem.TrackerEventItem(event)
+            }
+        }
+    }
+
+    return records
+}
 
 class MainViewModel(
     private val repository: TempoRepository,
     val sleepController: SleepTrackerController,
+    private val mediaSessionReader: MediaSessionReader,
 ) : ViewModel() {
 
     private val _nowMillis = MutableStateFlow(System.currentTimeMillis())
@@ -73,9 +174,16 @@ class MainViewModel(
 
     private val _recordFilter = MutableStateFlow(RecordFilter.ALL)
     val recordFilter: StateFlow<RecordFilter> = _recordFilter.asStateFlow()
+    private val _recordScope = MutableStateFlow(RecordScope.ALL_TIME)
+    val recordScope: StateFlow<RecordScope> = _recordScope.asStateFlow()
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+    private val pendingMediaDurationMillis = mutableMapOf<Long, Long>()
+    private var previousMediaSessionToken: MediaSession.Token? = null
+    private var previousMediaWasPlaying = false
+    private var previousMediaSampleElapsed = SystemClock.elapsedRealtime()
+    private var lastMediaPersistElapsed = previousMediaSampleElapsed
 
     val goals: StateFlow<List<GoalEntity>> = repository.goals
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -96,11 +204,19 @@ class MainViewModel(
     ) { goalEvents, trackerEvents, sleepSessions, filter ->
         val all = buildList {
             goalEvents.forEach { add(RecordItem.GoalEventItem(it)) }
-            trackerEvents.forEach { add(RecordItem.TrackerEventItem(it)) }
+            addAll(buildTrackerRecordItems(trackerEvents))
             sleepSessions.forEach { add(RecordItem.SleepSessionItem(it)) }
         }.sortedByDescending { it.timestampMillis }
 
         if (filter == RecordFilter.ALL) all else all.filter { it.filterCategory == filter }
+    }.combine(_recordScope) { records, scope ->
+        val now = System.currentTimeMillis()
+        val cutoff = when (scope) {
+            RecordScope.ALL_TIME -> Long.MIN_VALUE
+            RecordScope.LAST_7_DAYS -> now - 7L * 24L * 60L * 60L * 1000L
+            RecordScope.LAST_30_DAYS -> now - 30L * 24L * 60L * 60L * 1000L
+        }
+        records.filter { it.timestampMillis >= cutoff }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val recordsSummary: StateFlow<RecordsSummary> = combine(
@@ -110,17 +226,16 @@ class MainViewModel(
     ) { goals, trackers, sessions ->
         val activeGoals = goals.count { it.status == GoalStatus.ACTIVE.name }
         val completedGoals = goals.count { it.status == GoalStatus.COMPLETED.name }
-        val sleepDurations = sessions.mapNotNull { s ->
-            val onset = s.estimatedSleepOnsetMillis ?: return@mapNotNull null
-            val wake = s.estimatedWakeMillis ?: s.trackingEndMillis ?: return@mapNotNull null
-            (wake - onset).takeIf { it > 0L }
-        }
-        val avgSleep = if (sleepDurations.isNotEmpty()) sleepDurations.average().toLong() else null
+        val (averageStart, startSpread) = calculateSleepStartSummary(
+            sessions,
+            System.currentTimeMillis(),
+        )
         RecordsSummary(
             activeGoals = activeGoals,
             completedGoals = completedGoals,
             trackerCount = trackers.size,
-            avgEstimatedSleepMillis = avgSleep,
+            averageSleepStartMinuteOfDay = averageStart,
+            sleepStartSpreadMinutes = startSpread,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RecordsSummary())
 
@@ -128,13 +243,70 @@ class MainViewModel(
         viewModelScope.launch {
             while (isActive) {
                 _nowMillis.value = System.currentTimeMillis()
+                sampleTrackerMediaPlayback()
                 delay(1_000L)
             }
         }
     }
 
+    private suspend fun sampleTrackerMediaPlayback() {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val runningTrackerIds = trackers.value
+            .asSequence()
+            .filter { it.isRunning && it.mediaLink.isNotBlank() }
+            .map { it.id }
+            .toList()
+
+        if (runningTrackerIds.isEmpty()) {
+            flushTrackerMediaDuration()
+            previousMediaSessionToken = null
+            previousMediaWasPlaying = false
+            previousMediaSampleElapsed = nowElapsed
+            return
+        }
+
+        val controller = if (mediaSessionReader.hasNotificationAccess()) {
+            mediaSessionReader.activeControllers().firstOrNull { it.isPlayingMedia() }
+        } else {
+            null
+        }
+        val sessionToken = controller?.sessionToken
+        val isPlaying = controller?.isPlayingMedia() == true
+        if (previousMediaWasPlaying && sessionToken == previousMediaSessionToken) {
+            val delta = nowElapsed - previousMediaSampleElapsed
+            if (delta in 1..MAX_MEDIA_SAMPLE_GAP_MILLIS) {
+                runningTrackerIds.forEach { trackerId ->
+                    pendingMediaDurationMillis[trackerId] =
+                        (pendingMediaDurationMillis[trackerId] ?: 0L) + delta
+                }
+            }
+        }
+
+        if (nowElapsed - lastMediaPersistElapsed >= MEDIA_PERSIST_INTERVAL_MILLIS ||
+            (previousMediaWasPlaying && !isPlaying)
+        ) {
+            flushTrackerMediaDuration()
+            lastMediaPersistElapsed = nowElapsed
+        }
+
+        previousMediaSessionToken = sessionToken
+        previousMediaWasPlaying = isPlaying
+        previousMediaSampleElapsed = nowElapsed
+    }
+
+    private suspend fun flushTrackerMediaDuration() {
+        pendingMediaDurationMillis.forEach { (trackerId, durationMillis) ->
+            repository.addMediaDurationMillis(trackerId, durationMillis)
+        }
+        pendingMediaDurationMillis.clear()
+    }
+
     fun setRecordFilter(filter: RecordFilter) {
         _recordFilter.value = filter
+    }
+
+    fun setRecordScope(scope: RecordScope) {
+        _recordScope.value = scope
     }
 
     // --- Goal actions ---
@@ -209,6 +381,9 @@ class MainViewModel(
         category: String,
         notes: String,
         displayFormat: TrackerDisplayFormat,
+        mediaLink: String,
+        linkedGoalId: Long?,
+        targetDurationMillis: Long?,
         startImmediately: Boolean,
         feedback: String,
     ) {
@@ -219,6 +394,9 @@ class MainViewModel(
                     category = category,
                     notes = notes,
                     displayFormat = displayFormat,
+                    mediaLink = mediaLink,
+                    linkedGoalId = linkedGoalId,
+                    targetDurationMillis = targetDurationMillis,
                     startImmediately = startImmediately,
                 )
             } else {
@@ -228,6 +406,9 @@ class MainViewModel(
                     category = category,
                     notes = notes,
                     displayFormat = displayFormat,
+                    mediaLink = mediaLink,
+                    linkedGoalId = linkedGoalId,
+                    targetDurationMillis = targetDurationMillis,
                 )
             }
             _snackbarMessages.tryEmit(feedback)
@@ -272,18 +453,6 @@ class MainViewModel(
     }
 
     // --- Sleep actions ---
-    fun startInAppSensorOnlySleep() {
-        sleepController.startTracking(
-            includeMicrophone = false,
-            isForegroundService = false,
-        )
-    }
-
-    fun stopInAppSleep(feedback: String) {
-        sleepController.stopTracking()
-        _snackbarMessages.tryEmit(feedback)
-    }
-
     fun finalizeInterruptedSleep(session: SleepSessionEntity, feedback: String) {
         viewModelScope.launch {
             sleepController.finalizeInterruptedSession(session)
@@ -319,6 +488,8 @@ class MainViewModel(
             when (item) {
                 is RecordItem.GoalEventItem -> repository.updateGoalEventNote(item.event.id, note)
                 is RecordItem.TrackerEventItem -> repository.updateTrackerEventNote(item.event.id, note)
+                is RecordItem.TrackerSessionItem ->
+                    repository.updateTrackerEventNote(item.pausedEvent.id, note)
                 is RecordItem.SleepSessionItem -> repository.updateSleepSessionNotes(item.session.id, note)
             }
             _snackbarMessages.tryEmit(feedback)
@@ -330,6 +501,10 @@ class MainViewModel(
             when (item) {
                 is RecordItem.GoalEventItem -> repository.deleteGoalEvent(item.event.id)
                 is RecordItem.TrackerEventItem -> repository.deleteTrackerEvent(item.event.id)
+                is RecordItem.TrackerSessionItem -> repository.deleteTrackerSession(
+                    item.startedEvent.id,
+                    item.pausedEvent.id,
+                )
                 is RecordItem.SleepSessionItem -> repository.deleteSleepSession(item.session.id)
             }
             _snackbarMessages.tryEmit(feedback)
@@ -339,10 +514,11 @@ class MainViewModel(
     class Factory(
         private val repository: TempoRepository,
         private val sleepController: SleepTrackerController,
+        private val mediaSessionReader: MediaSessionReader,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return MainViewModel(repository, sleepController) as T
+            return MainViewModel(repository, sleepController, mediaSessionReader) as T
         }
     }
 }

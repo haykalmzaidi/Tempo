@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.data.TempoDatabase
 import com.example.data.TempoRepository
 import com.example.sleep.SleepTrackerController
+import com.example.media.MediaSessionReader
 
 class AppContainer(application: Application) {
     val database: TempoDatabase by lazy { TempoDatabase.getInstance(application) }
@@ -20,6 +21,10 @@ class AppContainer(application: Application) {
 
     val sleepTrackerController: SleepTrackerController by lazy {
         SleepTrackerController(application, repository)
+    }
+
+    val mediaSessionReader: MediaSessionReader by lazy {
+        MediaSessionReader(application)
     }
 }
 

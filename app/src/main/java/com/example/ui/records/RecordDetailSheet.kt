@@ -35,15 +35,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.GoalEventType
 import com.example.data.TrackerEventType
-import com.example.sleep.OfflineHeuristicSleepEngine
-import com.example.sleep.SleepTrackerController
 import com.example.ui.RecordItem
 import com.example.util.DateTimeUtils
 
@@ -116,6 +112,30 @@ fun RecordDetailSheet(
                     )
                 }
 
+                is RecordItem.TrackerSessionItem -> {
+                    DetailRow(
+                        label = stringResource(R.string.detail_tracking_started),
+                        value = DateTimeUtils.formatLocalDateTime(
+                            context,
+                            item.startedEvent.timestampMillis,
+                        ),
+                        tabular = true,
+                    )
+                    DetailRow(
+                        label = stringResource(R.string.detail_tracking_ended),
+                        value = DateTimeUtils.formatLocalDateTime(
+                            context,
+                            item.pausedEvent.timestampMillis,
+                        ),
+                        tabular = true,
+                    )
+                    DetailRow(
+                        label = stringResource(R.string.detail_tracked_duration),
+                        value = DateTimeUtils.formatCompactDuration(context, item.elapsedMillis),
+                        tabular = true,
+                    )
+                }
+
                 is RecordItem.SleepSessionItem -> {
                     val s = item.session
                     DetailRow(
@@ -129,73 +149,32 @@ fun RecordDetailSheet(
                             ?: stringResource(R.string.detail_tracking_active),
                         tabular = true,
                     )
-                    val trackedDur = (s.trackingEndMillis ?: System.currentTimeMillis()) - s.trackingStartMillis
+                    val trackedDur = (
+                        (s.trackingEndMillis ?: System.currentTimeMillis()) - s.trackingStartMillis
+                    ).coerceAtLeast(0L)
                     DetailRow(
                         label = stringResource(R.string.detail_tracked_duration),
                         value = DateTimeUtils.formatCompactDuration(context, trackedDur),
                         tabular = true,
                     )
-                    DetailRow(
-                        label = stringResource(R.string.detail_estimated_onset),
-                        value = s.estimatedSleepOnsetMillis?.let { DateTimeUtils.formatLocalDateTime(context, it) }
-                            ?: stringResource(R.string.sleep_onset_pending),
-                        tabular = true,
-                    )
-                    DetailRow(
-                        label = stringResource(R.string.detail_estimated_wake),
-                        value = s.estimatedWakeMillis?.let { DateTimeUtils.formatLocalDateTime(context, it) }
-                            ?: stringResource(R.string.value_dash),
-                        tabular = true,
-                    )
-                    val estEnd = s.estimatedWakeMillis ?: s.trackingEndMillis
-                    if (s.estimatedSleepOnsetMillis != null && estEnd != null) {
+                    s.mediaDurationMillis?.let { playbackMillis ->
                         DetailRow(
-                            label = stringResource(R.string.detail_estimated_sleep_duration),
-                            value = DateTimeUtils.formatCompactDuration(
-                                context,
-                                (estEnd - s.estimatedSleepOnsetMillis).coerceAtLeast(0L),
-                            ),
+                            label = stringResource(R.string.detail_media_playback),
+                            value = if (playbackMillis == 0L) {
+                                stringResource(R.string.media_not_played)
+                            } else {
+                                DateTimeUtils.formatCompactDuration(context, playbackMillis)
+                            },
+                            tabular = playbackMillis > 0L,
+                        )
+                    }
+                    s.mediaPausedAfterMillis?.let {
+                        DetailRow(
+                            label = stringResource(R.string.detail_media_auto_pause),
+                            value = DateTimeUtils.formatCompactDuration(context, it),
                             tabular = true,
                         )
                     }
-                    DetailRow(
-                        label = stringResource(R.string.detail_estimate_confidence),
-                        value = stringResource(R.string.value_percent_format, s.confidencePercent),
-                        tabular = true,
-                    )
-                    DetailRow(
-                        label = stringResource(R.string.detail_restlessness_events),
-                        value = s.restlessnessCount.toString(),
-                        tabular = true,
-                    )
-                    DetailRow(
-                        label = stringResource(R.string.detail_inference_engine),
-                        value = when (s.inferenceEngineName) {
-                            "", OfflineHeuristicSleepEngine.ENGINE_ID, "OfflineHeuristicSleepEngine v1" ->
-                                stringResource(R.string.detail_default_engine_name)
-                            else -> error("Unknown sleep inference engine: ${s.inferenceEngineName}")
-                        },
-                    )
-                    DetailRow(
-                        label = stringResource(R.string.detail_tracking_mode),
-                        value = when (s.trackingMode) {
-                            SleepTrackerController.MODE_FOREGROUND_MIC -> stringResource(R.string.sleep_mode_foreground)
-                            SleepTrackerController.MODE_IN_APP_SENSOR_ONLY -> stringResource(R.string.sleep_mode_sensor_only)
-                            else -> error("Unknown sleep tracking mode: ${s.trackingMode}")
-                        },
-                    )
-                    HorizontalDivider()
-                    Text(
-                        text = stringResource(R.string.detail_sensor_windows_title),
-                        style = MaterialTheme.typography.titleSmallEmphasized,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    DetailRow(stringResource(R.string.detail_total_windows), s.totalSensorWindows.toString(), tabular = true)
-                    DetailRow(stringResource(R.string.detail_accel_windows), s.accelWindows.toString(), tabular = true)
-                    DetailRow(stringResource(R.string.detail_gyro_windows), s.gyroWindows.toString(), tabular = true)
-                    DetailRow(stringResource(R.string.detail_light_windows), s.lightWindows.toString(), tabular = true)
-                    DetailRow(stringResource(R.string.detail_proximity_windows), s.proximityWindows.toString(), tabular = true)
-                    DetailRow(stringResource(R.string.detail_audio_windows), s.audioWindows.toString(), tabular = true)
                 }
             }
 

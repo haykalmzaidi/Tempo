@@ -1,13 +1,22 @@
 package com.example.sleep
 
 import android.content.Context
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.os.SystemClock
 import com.example.R
 import com.example.data.SleepSessionEntity
 import com.example.data.TempoRepository
+import com.example.media.MediaPreferences
+import com.example.media.MediaSessionReader
+import com.example.media.canBeAutoPaused
+import com.example.media.isPlayingMedia
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,40 +29,43 @@ data class LiveSleepState(
     val isForegroundServiceActive: Boolean = false,
     val activeSessionId: Long? = null,
     val trackingStartMillis: Long? = null,
-    val windowsRecorded: Int = 0,
-    val accelWindows: Int = 0,
-    val gyroWindows: Int = 0,
-    val lightWindows: Int = 0,
-    val proximityWindows: Int = 0,
-    val audioWindows: Int = 0,
-    val latestInference: SleepInferenceResult? = null,
     val availability: SensorAvailabilitySnapshot = SensorAvailabilitySnapshot(),
     val latestReadings: LiveSensorReadings = LiveSensorReadings(),
     val statusError: String? = null,
 )
 
-/**
- * Coordinates live sleep tracking windows, real sensor collection, inference engine execution,
- * and Room persistence for both Foreground Service tracking (with mic) and in-app sensor-only fallback.
- */
+/** Coordinates on-device sensor collection, media controls, and session persistence. */
 class SleepTrackerController(
     private val context: Context,
     private val repository: TempoRepository,
-    private val inferenceEngine: SleepInferenceEngine = OfflineHeuristicSleepEngine(context),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val collector = SensorStreamCollector(context)
+    private val mediaPreferences = MediaPreferences(context)
+    private val mediaSessionReader = MediaSessionReader(context)
 
     private val _state = MutableStateFlow(
         LiveSleepState(availability = collector.inspectStaticAvailability()),
     )
     val state: StateFlow<LiveSleepState> = _state.asStateFlow()
 
-    private val recordedWindows = mutableListOf<SensorFeatureWindow>()
     private var loopJob: Job? = null
+    @Volatile
     private var currentSessionId: Long? = null
+    @Volatile
+    private var sessionInsert: Deferred<Long>? = null
+    @Volatile
+    private var isFinalizingSession = false
+    @Volatile
     private var sessionStartMillis: Long? = null
-    private var currentTrackingMode: String = MODE_FOREGROUND_MIC
+    private var mediaMonitoringEnabled = false
+    private var mediaMonitoringObserved = false
+    private var mediaDurationMillis = 0L
+    private var mediaLastPlayingTokens = emptySet<MediaSession.Token>()
+    private var mediaLastSampleElapsedRealtime = 0L
+    private var mediaAutoPausedTokens = mutableSetOf<MediaSession.Token>()
+    private var mediaPausedAfterMillis: Long? = null
+    private var quietSinceElapsedRealtime: Long? = null
 
     fun refreshAvailability() {
         val snapshot = if (_state.value.isTracking) {
@@ -64,18 +76,23 @@ class SleepTrackerController(
         _state.value = _state.value.copy(availability = snapshot)
     }
 
-    fun startTracking(
-        includeMicrophone: Boolean,
-        isForegroundService: Boolean,
-    ) {
-        if (_state.value.isTracking) return
+    fun startTracking(isForegroundService: Boolean) {
+        if (_state.value.isTracking || isFinalizingSession) return
 
         val now = System.currentTimeMillis()
-        recordedWindows.clear()
+        currentSessionId = null
         sessionStartMillis = now
-        currentTrackingMode = if (isForegroundService) MODE_FOREGROUND_MIC else MODE_IN_APP_SENSOR_ONLY
+        mediaMonitoringEnabled =
+            mediaPreferences.autoPauseEnabled && mediaSessionReader.hasNotificationAccess()
+        mediaMonitoringObserved = mediaMonitoringEnabled
+        mediaDurationMillis = 0L
+        mediaLastPlayingTokens = emptySet()
+        mediaLastSampleElapsedRealtime = SystemClock.elapsedRealtime()
+        mediaAutoPausedTokens.clear()
+        mediaPausedAfterMillis = null
+        quietSinceElapsedRealtime = null
 
-        collector.start(scope, includeMicrophone = includeMicrophone)
+        collector.start()
 
         _state.value = LiveSleepState(
             isTracking = true,
@@ -83,47 +100,51 @@ class SleepTrackerController(
             trackingStartMillis = now,
             availability = collector.currentAvailability(),
             latestReadings = collector.currentReadings(),
-            latestInference = inferenceEngine.infer(now, null, emptyList()),
         )
 
-        scope.launch {
-            val id = repository.insertSleepSession(
+        val insert = scope.async {
+            repository.insertSleepSession(
                 SleepSessionEntity(
                     trackingStartMillis = now,
-                    trackingEndMillis = null,
-                    estimatedSleepOnsetMillis = null,
-                    estimatedWakeMillis = null,
-                    sensorsStatusSummary = collector.currentAvailability().summaryText(context),
-                    inferenceEngineName = inferenceEngine.name,
-                    inferenceExplanation = context.getString(R.string.sleep_tracking_active),
                     isActive = true,
-                    trackingMode = currentTrackingMode,
+                    mediaDurationMillis = if (mediaMonitoringObserved) 0L else null,
+                    mediaLink = mediaPreferences.sleepMediaLink,
                 ),
             )
-            currentSessionId = id
-            _state.value = _state.value.copy(activeSessionId = id)
+        }
+        sessionInsert = insert
+        scope.launch {
+            val id = insert.await()
+            if (sessionInsert === insert) {
+                currentSessionId = id
+                sessionInsert = null
+                val currentState = _state.value
+                if (currentState.isTracking && currentState.trackingStartMillis == now) {
+                    _state.value = currentState.copy(activeSessionId = id)
+                }
+            }
         }
 
         loopJob?.cancel()
         loopJob = scope.launch {
-            var windowStart = now
+            var lastWindowStart = now
             while (isActive) {
                 delay(UI_POLL_INTERVAL_MS)
                 val tickNow = System.currentTimeMillis()
+                val activeMediaControllers = readMediaControllers()
+                val tickElapsedRealtime = SystemClock.elapsedRealtime()
+                updateMediaDuration(activeMediaControllers, tickElapsedRealtime)
                 _state.value = _state.value.copy(
                     availability = collector.currentAvailability(),
                     latestReadings = collector.currentReadings(),
                 )
 
-                if (tickNow - windowStart >= WINDOW_DURATION_MS) {
-                    val window = collector.flushWindow(windowStart, tickNow)
-                    windowStart = tickNow
-                    recordedWindows.add(window)
-                    updateInferenceAndPersist(
-                        trackingStart = now,
-                        trackingEnd = null,
-                        isActiveSession = true,
-                    )
+                if (tickNow - lastWindowStart >= WINDOW_DURATION_MS) {
+                    lastWindowStart = tickNow
+                    val window = collector.flushWindow()
+                    updateQuietState(window, tickElapsedRealtime)
+                    maybeAutoPauseMedia(activeMediaControllers, tickElapsedRealtime)
+                    persistActiveSession()
                 }
             }
         }
@@ -133,61 +154,50 @@ class SleepTrackerController(
         if (!_state.value.isTracking) return
         val start = sessionStartMillis ?: System.currentTimeMillis()
         val end = System.currentTimeMillis()
+        if (mediaMonitoringEnabled) {
+            val finalControllers = readMediaControllers()
+            updateMediaDuration(finalControllers, SystemClock.elapsedRealtime())
+        }
 
         loopJob?.cancel()
         loopJob = null
 
-        val lastWindow = collector.flushWindow(
-            windowStartMillis = recordedWindows.lastOrNull()?.windowEndMillis ?: start,
-            windowEndMillis = end,
-        )
-        if (lastWindow.sampleCount > 0) {
-            recordedWindows.add(lastWindow)
-        }
+        collector.flushWindow()
 
-        val finalAvailabilitySummary = collector.currentAvailability().summaryText(context)
         collector.stop()
 
         val id = currentSessionId
-        val windowsSnapshot = recordedWindows.toList()
-        recordedWindows.clear()
+        val pendingInsert = sessionInsert
         currentSessionId = null
+        sessionInsert = null
         sessionStartMillis = null
 
-        val inference = inferenceEngine.infer(start, end, windowsSnapshot)
-        val accelCount = windowsSnapshot.count { it.accelVariance != null }
-        val gyroCount = windowsSnapshot.count { it.gyroMeanMagnitude != null }
-        val lightCount = windowsSnapshot.count { it.lightLuxMean != null }
-        val proxCount = windowsSnapshot.count { it.proximityNear != null }
-        val audioCount = windowsSnapshot.count { it.audioRmsDb != null }
-
-        if (id != null) {
+        if (id != null || pendingInsert != null) {
+            isFinalizingSession = true
             scope.launch {
-                val existing = repository.getActiveSleepSession()
-                val target = if (existing?.id == id) existing else SleepSessionEntity(
-                    id = id,
-                    trackingStartMillis = start,
-                    trackingMode = currentTrackingMode,
-                )
-                repository.updateSleepSession(
-                    target.copy(
-                        trackingEndMillis = end,
-                        estimatedSleepOnsetMillis = inference.estimatedSleepOnsetMillis,
-                        estimatedWakeMillis = inference.estimatedWakeMillis,
-                        restlessnessCount = inference.restlessnessCount,
-                        confidencePercent = inference.confidencePercent,
-                        totalSensorWindows = windowsSnapshot.size,
-                        accelWindows = accelCount,
-                        gyroWindows = gyroCount,
-                        lightWindows = lightCount,
-                        proximityWindows = proxCount,
-                        audioWindows = audioCount,
-                        sensorsStatusSummary = finalAvailabilitySummary,
-                        inferenceEngineName = inference.engineName,
-                        inferenceExplanation = inference.explanation,
-                        isActive = false,
-                    ),
-                )
+                try {
+                    val sessionId = id ?: pendingInsert?.await() ?: return@launch
+                    val target = repository.getActiveSleepSession()
+                        ?.takeIf { it.id == sessionId }
+                        ?: return@launch
+                    repository.updateSleepSession(
+                        target.copy(
+                            trackingEndMillis = end,
+                            isActive = false,
+                            mediaDurationMillis = if (mediaMonitoringObserved) {
+                                mediaDurationMillis
+                            } else {
+                                target.mediaDurationMillis
+                            },
+                            mediaPausedAfterMillis = mediaPausedAfterMillis
+                                ?: target.mediaPausedAfterMillis,
+                            mediaLastTrack = target.mediaLastTrack,
+                            mediaLink = mediaPreferences.sleepMediaLink,
+                        ),
+                    )
+                } finally {
+                    isFinalizingSession = false
+                }
             }
         }
 
@@ -195,7 +205,6 @@ class SleepTrackerController(
             isTracking = false,
             isForegroundServiceActive = false,
             availability = collector.inspectStaticAvailability(),
-            latestInference = inference,
         )
     }
 
@@ -212,66 +221,107 @@ class SleepTrackerController(
             session.copy(
                 trackingEndMillis = System.currentTimeMillis(),
                 isActive = false,
-                inferenceExplanation = session.inferenceExplanation.ifBlank {
-                    context.getString(R.string.sleep_session_finalized_after_interrupt)
-                },
             ),
         )
     }
 
-    private suspend fun updateInferenceAndPersist(
-        trackingStart: Long,
-        trackingEnd: Long?,
-        isActiveSession: Boolean,
-    ) {
-        val snapshot = recordedWindows.toList()
-        val inference = inferenceEngine.infer(trackingStart, trackingEnd, snapshot)
-        val accelCount = snapshot.count { it.accelVariance != null }
-        val gyroCount = snapshot.count { it.gyroMeanMagnitude != null }
-        val lightCount = snapshot.count { it.lightLuxMean != null }
-        val proxCount = snapshot.count { it.proximityNear != null }
-        val audioCount = snapshot.count { it.audioRmsDb != null }
-        val statusSummary = collector.currentAvailability().summaryText(context)
-
-        _state.value = _state.value.copy(
-            windowsRecorded = snapshot.size,
-            accelWindows = accelCount,
-            gyroWindows = gyroCount,
-            lightWindows = lightCount,
-            proximityWindows = proxCount,
-            audioWindows = audioCount,
-            latestInference = inference,
-        )
-
+    private suspend fun persistActiveSession() {
         val id = currentSessionId ?: return
+        val activeSession = repository.getActiveSleepSession()
+            ?.takeIf { it.id == id }
+            ?: return
         repository.updateSleepSession(
-            SleepSessionEntity(
-                id = id,
-                trackingStartMillis = trackingStart,
-                trackingEndMillis = trackingEnd,
-                estimatedSleepOnsetMillis = inference.estimatedSleepOnsetMillis,
-                estimatedWakeMillis = inference.estimatedWakeMillis,
-                restlessnessCount = inference.restlessnessCount,
-                confidencePercent = inference.confidencePercent,
-                totalSensorWindows = snapshot.size,
-                accelWindows = accelCount,
-                gyroWindows = gyroCount,
-                lightWindows = lightCount,
-                proximityWindows = proxCount,
-                audioWindows = audioCount,
-                sensorsStatusSummary = statusSummary,
-                inferenceEngineName = inference.engineName,
-                inferenceExplanation = inference.explanation,
-                isActive = isActiveSession,
-                trackingMode = currentTrackingMode,
+            activeSession.copy(
+                mediaDurationMillis = if (mediaMonitoringObserved) mediaDurationMillis else null,
+                mediaPausedAfterMillis = mediaPausedAfterMillis,
+                mediaLink = mediaPreferences.sleepMediaLink,
             ),
         )
+    }
+
+    private fun readMediaControllers(): List<MediaController> {
+        if (mediaMonitoringEnabled && !mediaPreferences.autoPauseEnabled) {
+            mediaMonitoringEnabled = false
+            mediaAutoPausedTokens.clear()
+            quietSinceElapsedRealtime = null
+        } else if (!mediaMonitoringEnabled &&
+            mediaPreferences.autoPauseEnabled &&
+            mediaSessionReader.hasNotificationAccess()
+        ) {
+            mediaMonitoringEnabled = true
+            mediaMonitoringObserved = true
+        }
+
+        if (!mediaMonitoringEnabled) return emptyList()
+        if (!mediaSessionReader.hasNotificationAccess()) {
+            mediaMonitoringEnabled = false
+            reportError(context.getString(R.string.media_access_revoked))
+            return emptyList()
+        }
+        return mediaSessionReader.activeControllers()
+    }
+
+    private fun updateMediaDuration(controllers: List<MediaController>, nowElapsed: Long) {
+        val playingTokens = controllers
+            .filter { it.isPlayingMedia() }
+            .mapTo(mutableSetOf()) { it.sessionToken }
+        if (playingTokens.isNotEmpty() && playingTokens == mediaLastPlayingTokens) {
+            val delta = nowElapsed - mediaLastSampleElapsedRealtime
+            if (delta in 1..MAX_MEDIA_SAMPLE_GAP_MILLIS) {
+                mediaDurationMillis += delta
+            }
+        }
+        mediaLastPlayingTokens = playingTokens
+        mediaLastSampleElapsedRealtime = nowElapsed
+    }
+
+    private fun updateQuietState(window: SensorFeatureWindow, nowElapsed: Long) {
+        val stillAndDark = window.accelVariance?.let { it < STILL_ACCEL_VARIANCE_THRESHOLD } == true &&
+            window.gyroMeanMagnitude?.let { it < STILL_GYRO_MAGNITUDE_THRESHOLD } == true &&
+            window.lightLuxMean?.let { it < DARK_LUX_THRESHOLD } == true
+        if (stillAndDark) {
+            if (quietSinceElapsedRealtime == null) {
+                quietSinceElapsedRealtime = (nowElapsed - WINDOW_DURATION_MS).coerceAtLeast(0L)
+            }
+        } else {
+            quietSinceElapsedRealtime = null
+            mediaAutoPausedTokens.clear()
+        }
+    }
+
+    private fun maybeAutoPauseMedia(controllers: List<MediaController>, nowElapsed: Long) {
+        if (!mediaMonitoringEnabled) return
+        val quietSince = quietSinceElapsedRealtime ?: return
+        val requiredQuietMillis = mediaPreferences.quietDelayMinutes * 60_000L
+        if (nowElapsed - quietSince < requiredQuietMillis) return
+
+        controllers.filter { it.canBeAutoPaused() }.forEach { controller ->
+            val isRemote = controller.playbackInfo.playbackType ==
+                MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE
+            if ((isRemote && !mediaPreferences.pauseRemotePlayback) ||
+                controller.sessionToken in mediaAutoPausedTokens
+            ) {
+                return@forEach
+            }
+
+            try {
+                controller.transportControls.pause()
+                mediaAutoPausedTokens += controller.sessionToken
+                if (mediaPausedAfterMillis == null) {
+                    mediaPausedAfterMillis = mediaDurationMillis
+                }
+            } catch (exception: SecurityException) {
+                reportError(context.getString(R.string.media_pause_failed))
+            }
+        }
     }
 
     companion object {
         const val WINDOW_DURATION_MS = 10_000L
         const val UI_POLL_INTERVAL_MS = 1_000L
-        const val MODE_FOREGROUND_MIC = "FOREGROUND_SERVICE"
-        const val MODE_IN_APP_SENSOR_ONLY = "IN_APP_SENSOR_ONLY"
+        private const val STILL_ACCEL_VARIANCE_THRESHOLD = 0.05
+        private const val STILL_GYRO_MAGNITUDE_THRESHOLD = 0.04
+        private const val DARK_LUX_THRESHOLD = 5.0
+        private const val MAX_MEDIA_SAMPLE_GAP_MILLIS = 2_000L
     }
 }

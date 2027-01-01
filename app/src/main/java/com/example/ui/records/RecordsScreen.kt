@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.RecordFilter
+import com.example.data.RecordScope
 import com.example.data.GoalEventType
 import com.example.data.TrackerEventType
 import com.example.ui.RecordItem
@@ -59,7 +60,9 @@ fun RecordsScreen(
     records: List<RecordItem>,
     summary: RecordsSummary,
     activeFilter: RecordFilter,
+    activeScope: RecordScope,
     onSelectFilter: (RecordFilter) -> Unit,
+    onSelectScope: (RecordScope) -> Unit,
     onUpdateNote: (RecordItem, String, String) -> Unit,
     onDeleteRecord: (RecordItem, String) -> Unit,
 ) {
@@ -120,13 +123,24 @@ fun RecordsScreen(
                             modifier = Modifier.weight(1f),
                         )
                         MetricColumn(
-                            label = stringResource(R.string.records_summary_avg_sleep),
-                            value = summary.avgEstimatedSleepMillis?.let {
-                                DateTimeUtils.formatHoursMinutes(context, it)
-                            } ?: stringResource(R.string.value_dash),
+                            label = stringResource(R.string.records_summary_avg_sleep_start),
+                            value = summary.averageSleepStartMinuteOfDay?.let {
+                                DateTimeUtils.formatMinuteOfDay(context, it)
+                            } ?: stringResource(R.string.value_no_data),
                             modifier = Modifier.weight(1f),
                         )
                     }
+                }
+            }
+
+            summary.sleepStartSpreadMinutes?.let { variation ->
+                item(key = "records_bedtime_variation") {
+                    Text(
+                        text = stringResource(R.string.records_sleep_start_spread, variation),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                 }
             }
 
@@ -167,6 +181,41 @@ fun RecordsScreen(
                 }
             }
 
+            item(key = "records_scope_filters") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RecordScope.entries.forEach { scope ->
+                        val labelRes = when (scope) {
+                            RecordScope.ALL_TIME -> R.string.records_scope_all_time
+                            RecordScope.LAST_7_DAYS -> R.string.records_scope_7_days
+                            RecordScope.LAST_30_DAYS -> R.string.records_scope_30_days
+                        }
+                        FilterChip(
+                            selected = activeScope == scope,
+                            onClick = {
+                                if (activeScope != scope) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectScope(scope)
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                            modifier = Modifier.testTag("scope_chip_${scope.name.lowercase()}"),
+                        )
+                    }
+                }
+            }
+
             if (records.isEmpty()) {
                 item(key = "records_empty") {
                     EmptyRecordsState(modifier = Modifier.animateItem())
@@ -195,6 +244,7 @@ fun RecordsScreen(
                         val icon = when (item) {
                             is RecordItem.GoalEventItem -> Icons.Outlined.Flag
                             is RecordItem.TrackerEventItem -> Icons.Outlined.Timer
+                            is RecordItem.TrackerSessionItem -> Icons.Outlined.Timer
                             is RecordItem.SleepSessionItem -> Icons.Outlined.Bedtime
                         }
 
@@ -218,6 +268,17 @@ fun RecordsScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    mediaSummary(item, context)?.let { mediaText ->
+                                        Text(
+                                            text = mediaText,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                     if (item.note.isNotBlank()) {
                                         Text(
                                             text = item.note,
@@ -272,6 +333,7 @@ fun RecordsScreen(
             },
         )
     }
+
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -307,6 +369,7 @@ private fun MetricColumn(
 private fun resolveRecordTitle(item: RecordItem): String = when (item) {
     is RecordItem.GoalEventItem -> item.event.goalNameSnapshot
     is RecordItem.TrackerEventItem -> item.event.trackerNameSnapshot
+    is RecordItem.TrackerSessionItem -> item.startedEvent.trackerNameSnapshot
     is RecordItem.SleepSessionItem -> stringResource(R.string.sleep_session_title)
 }
 
@@ -320,12 +383,34 @@ private fun resolveRecordSubtitle(item: RecordItem): String = when (item) {
         val label = stringResource(TrackerEventType.valueOf(item.event.eventType).labelResource())
         stringResource(R.string.records_subtitle_tracker, label)
     }
+    is RecordItem.TrackerSessionItem -> stringResource(R.string.records_subtitle_tracker_session)
     is RecordItem.SleepSessionItem -> {
         val s = item.session
         when {
             s.isActive -> stringResource(R.string.sleep_record_active)
-            s.estimatedSleepOnsetMillis != null -> stringResource(R.string.sleep_record_estimated, s.confidencePercent)
-            else -> stringResource(R.string.sleep_record_no_onset)
+            else -> stringResource(R.string.sleep_record_complete)
+        }
+    }
+}
+
+@Composable
+private fun mediaSummary(item: RecordItem, context: android.content.Context): String? = when (item) {
+    is RecordItem.GoalEventItem -> null
+    is RecordItem.TrackerEventItem -> null
+    is RecordItem.TrackerSessionItem -> null
+    is RecordItem.SleepSessionItem -> item.session.mediaDurationMillis?.let { playbackMillis ->
+        if (playbackMillis == 0L) {
+            stringResource(R.string.media_not_played)
+        } else {
+            val autoPausedAfter = item.session.mediaPausedAfterMillis
+            stringResource(
+                if (autoPausedAfter != null) {
+                    R.string.media_auto_paused_summary
+                } else {
+                    R.string.media_playback_summary
+                },
+                DateTimeUtils.formatCompactDuration(context, autoPausedAfter ?: playbackMillis),
+            )
         }
     }
 }

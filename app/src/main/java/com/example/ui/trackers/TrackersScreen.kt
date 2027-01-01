@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
@@ -38,11 +39,13 @@ import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
@@ -66,9 +69,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.GoalEntity
 import com.example.data.TempoRepository
 import com.example.data.TrackerDisplayFormat
 import com.example.data.TrackerEntity
+import com.example.media.createMediaLinkIntent
 import com.example.util.DateTimeUtils
 import com.example.util.TrackerDurationFormatter
 
@@ -76,6 +81,7 @@ import com.example.util.TrackerDurationFormatter
 @Composable
 fun TrackersScreen(
     trackers: List<TrackerEntity>,
+    goals: List<GoalEntity>,
     nowMillis: Long,
     openCreateDialog: Boolean,
     onDismissCreateDialog: () -> Unit,
@@ -85,6 +91,9 @@ fun TrackersScreen(
         category: String,
         notes: String,
         displayFormat: TrackerDisplayFormat,
+        mediaLink: String,
+        linkedGoalId: Long?,
+        targetDurationMillis: Long?,
         startImmediately: Boolean,
         feedback: String,
     ) -> Unit,
@@ -131,6 +140,7 @@ fun TrackersScreen(
                     itemsIndexed(trackers, key = { _, t -> t.id }) { _, tracker ->
                         TrackerHeroModule(
                             tracker = tracker,
+                            goals = goals,
                             nowMillis = nowMillis,
                             onFormatSelected = { fmt -> onUpdateFormat(tracker, fmt) },
                             onToggleRunning = { onToggleRunning(tracker) },
@@ -151,17 +161,21 @@ fun TrackersScreen(
     if (openCreateDialog || editingTracker != null) {
         TrackerEditorDialog(
             editing = editingTracker,
+            goals = goals,
             onDismiss = {
                 editingTracker = null
                 onDismissCreateDialog()
             },
-            onSave = { name, category, notes, format, startImmediately ->
+            onSave = { name, category, notes, format, mediaLink, linkedGoalId, targetDurationMillis, startImmediately ->
                 onSaveTracker(
                     editingTracker,
                     name,
                     category,
                     notes,
                     format,
+                    mediaLink,
+                    linkedGoalId,
+                    targetDurationMillis,
                     startImmediately,
                     msgSaved,
                 )
@@ -293,6 +307,7 @@ fun TrackersScreen(
 @Composable
 private fun TrackerHeroModule(
     tracker: TrackerEntity,
+    goals: List<GoalEntity>,
     nowMillis: Long,
     onFormatSelected: (TrackerDisplayFormat) -> Unit,
     onToggleRunning: () -> Unit,
@@ -304,12 +319,14 @@ private fun TrackerHeroModule(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
+    var showMediaOpenError by remember { mutableStateOf(false) }
 
     val format = TrackerDisplayFormat.valueOf(tracker.displayFormat)
     val elapsedMillis = TempoRepository.computeTrackerElapsed(tracker, nowMillis)
     val formatted = remember(context, elapsedMillis, format) {
         TrackerDurationFormatter.format(context, elapsedMillis, format)
     }
+    val linkedGoal = goals.firstOrNull { it.id == tracker.linkedGoalId }
 
     val containerShape = ListItemDefaults.segmentedShapes(index = 0, count = 1).shape
     val mediumHeight = ButtonDefaults.MediumContainerHeight
@@ -448,6 +465,38 @@ private fun TrackerHeroModule(
                 }
             }
 
+            tracker.targetDurationMillis?.takeIf { it > 0L }?.let { targetMillis ->
+                val progress = (elapsedMillis.toFloat() / targetMillis).coerceIn(0f, 1f)
+                val targetLabel = if (linkedGoal == null) {
+                    stringResource(R.string.tracker_target_label)
+                } else {
+                    linkedGoal.name
+                }
+                LinearWavyProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth(),
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                )
+                Text(
+                    text = if (elapsedMillis >= targetMillis) {
+                        stringResource(R.string.tracker_goal_target_reached, targetLabel)
+                    } else {
+                        stringResource(
+                            R.string.tracker_goal_target_format,
+                            targetLabel,
+                            TrackerDurationFormatter.format(context, targetMillis - elapsedMillis, format),
+                        )
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = if (elapsedMillis >= targetMillis) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
             // Connected Expressive ButtonGroup for format selection
             val formats = TrackerDisplayFormat.entries
             val formatLabels = formats.map { option ->
@@ -520,6 +569,32 @@ private fun TrackerHeroModule(
                 )
             }
 
+            if (tracker.mediaLink.isNotBlank()) {
+                FilledTonalButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        try {
+                            context.startActivity(createMediaLinkIntent(tracker.mediaLink))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            showMediaOpenError = true
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                    Text(
+                        text = stringResource(R.string.media_open_link),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
             // Dominant Expressive Play/Pause pill + compact tonal icon actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -588,6 +663,19 @@ private fun TrackerHeroModule(
                         contentDescription = stringResource(R.string.action_reset),
                     )
                 }
+            }
+
+            if (showMediaOpenError) {
+                AlertDialog(
+                    onDismissRequest = { showMediaOpenError = false },
+                    title = { Text(stringResource(R.string.media_open_failed_title)) },
+                    text = { Text(stringResource(R.string.media_open_failed_message)) },
+                    confirmButton = {
+                        TextButton(onClick = { showMediaOpenError = false }, shapes = ButtonDefaults.shapes()) {
+                            Text(stringResource(R.string.action_close))
+                        }
+                    },
+                )
             }
         }
     }

@@ -1,5 +1,8 @@
 package com.example.ui.goals
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.CalendarContract
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flag
@@ -257,6 +261,7 @@ fun GoalsScreen(
             },
         )
     }
+
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -290,6 +295,7 @@ private fun GoalSegmentedItem(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
+    var calendarInsertUnavailable by remember { mutableStateOf(false) }
 
     val snapshot = remember(goal, nowMillis, context) {
         GoalScheduleCalculator.calculate(goal, nowMillis, context)
@@ -467,6 +473,40 @@ private fun GoalSegmentedItem(
                                 },
                             )
                         }
+                        if (goal.endDateUtcMillis != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.goal_add_calendar)) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CalendarMonth,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    val end = goal.endDateUtcMillis
+                                    val start = goal.startDateUtcMillis ?: end
+                                    val beginMillis = if (goal.scheduleMode == GoalScheduleMode.DEADLINE.name) {
+                                        end
+                                    } else {
+                                        start
+                                    }
+                                    val intent = Intent(Intent.ACTION_INSERT).apply {
+                                        data = CalendarContract.Events.CONTENT_URI
+                                        putExtra(CalendarContract.Events.TITLE, goal.name)
+                                        putExtra(CalendarContract.Events.DESCRIPTION, goal.notes)
+                                        putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, beginMillis)
+                                        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end + DAY_MILLIS)
+                                        putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+                                    }
+                                    try {
+                                        context.startActivity(intent)
+                                    } catch (_: ActivityNotFoundException) {
+                                        calendarInsertUnavailable = true
+                                    }
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.action_edit)) },
                             leadingIcon = {
@@ -500,6 +540,7 @@ private fun GoalSegmentedItem(
                         )
                     }
                 }
+
             }
         },
     ) {
@@ -510,7 +551,25 @@ private fun GoalSegmentedItem(
             overflow = TextOverflow.Ellipsis,
         )
     }
+
+    if (calendarInsertUnavailable) {
+        AlertDialog(
+            onDismissRequest = { calendarInsertUnavailable = false },
+            title = { Text(stringResource(R.string.goal_calendar_unavailable_title)) },
+            text = { Text(stringResource(R.string.goal_calendar_unavailable_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { calendarInsertUnavailable = false },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
 }
+
+private const val DAY_MILLIS = 86_400_000L
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

@@ -179,6 +179,7 @@ class TempoRepository(
     }
 
     suspend fun deleteGoal(goal: GoalEntity) {
+        trackerDao.clearGoalLink(goal.id)
         goalDao.delete(goal)
     }
 
@@ -199,6 +200,9 @@ class TempoRepository(
         displayFormat: TrackerDisplayFormat,
         startImmediately: Boolean,
         nowMillis: Long = System.currentTimeMillis(),
+        mediaLink: String = "",
+        linkedGoalId: Long? = null,
+        targetDurationMillis: Long? = null,
     ): Long {
         val trackerId = trackerDao.insert(
             TrackerEntity(
@@ -209,6 +213,9 @@ class TempoRepository(
                 isRunning = startImmediately,
                 startedAtMillis = if (startImmediately) nowMillis else null,
                 accumulatedMillis = 0L,
+                mediaLink = mediaLink,
+                linkedGoalId = linkedGoalId,
+                targetDurationMillis = targetDurationMillis,
                 createdAtMillis = nowMillis,
                 updatedAtMillis = nowMillis,
             ),
@@ -233,6 +240,9 @@ class TempoRepository(
         notes: String,
         displayFormat: TrackerDisplayFormat,
         nowMillis: Long = System.currentTimeMillis(),
+        mediaLink: String = existing.mediaLink,
+        linkedGoalId: Long? = existing.linkedGoalId,
+        targetDurationMillis: Long? = existing.targetDurationMillis,
     ) {
         trackerDao.update(
             existing.copy(
@@ -240,6 +250,9 @@ class TempoRepository(
                 category = category.trim(),
                 notes = notes.trim(),
                 displayFormat = displayFormat.name,
+                mediaLink = mediaLink,
+                linkedGoalId = linkedGoalId,
+                targetDurationMillis = targetDurationMillis,
                 updatedAtMillis = nowMillis,
             ),
         )
@@ -340,6 +353,12 @@ class TempoRepository(
         trackerDao.delete(tracker)
     }
 
+    suspend fun runningLinkedTrackerIds(): List<Long> = trackerDao.getRunningLinkedTrackerIds()
+
+    suspend fun addMediaDurationMillis(trackerId: Long, durationMillis: Long) {
+        if (durationMillis > 0L) trackerDao.addMediaDurationMillis(trackerId, durationMillis)
+    }
+
     suspend fun updateTrackerEventNote(id: Long, note: String) {
         val existing = trackerEventDao.getById(id) ?: return
         trackerEventDao.update(existing.copy(note = note.trim()))
@@ -347,6 +366,10 @@ class TempoRepository(
 
     suspend fun deleteTrackerEvent(id: Long) {
         trackerEventDao.deleteById(id)
+    }
+
+    suspend fun deleteTrackerSession(startEventId: Long, pauseEventId: Long) {
+        trackerEventDao.deleteByIds(listOf(startEventId, pauseEventId))
     }
 
     // --- Sleep Sessions ---

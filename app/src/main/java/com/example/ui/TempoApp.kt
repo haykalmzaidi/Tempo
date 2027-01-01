@@ -31,9 +31,11 @@ import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +45,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Snackbar
@@ -62,6 +65,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,10 +73,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.GoalStatus
+import com.example.data.RecordScope
 import com.example.ui.goals.GoalsScreen
 import com.example.ui.records.RecordsScreen
 import com.example.ui.sleep.SleepScreen
 import com.example.ui.trackers.TrackersScreen
+import com.example.widget.TempoWidget
 
 enum class TempoTab(
     val labelRes: Int,
@@ -88,13 +95,28 @@ enum class TempoTab(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TempoApp(viewModel: MainViewModel) {
-    var currentTab by rememberSaveable { mutableStateOf(TempoTab.GOALS) }
+fun TempoApp(
+    viewModel: MainViewModel,
+    initialTab: TempoTab = TempoTab.GOALS,
+    biometricLockEnabled: Boolean = false,
+    biometricUnlocked: Boolean = true,
+    biometricAvailable: Boolean = true,
+    onBiometricLockChange: (Boolean) -> Unit = {},
+    onUnlockRequested: () -> Unit = {},
+) {
+    if (biometricLockEnabled && !biometricUnlocked) {
+        BiometricLockScreen(onUnlockRequested = onUnlockRequested)
+        return
+    }
+
+    var currentTab by rememberSaveable { mutableStateOf(initialTab) }
     var showGoalEditor by rememberSaveable { mutableStateOf(false) }
     var showTrackerEditor by rememberSaveable { mutableStateOf(false) }
     var showSleepInfoSheet by rememberSaveable { mutableStateOf(false) }
+    var showSecuritySheet by rememberSaveable { mutableStateOf(false) }
 
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -116,11 +138,42 @@ fun TempoApp(viewModel: MainViewModel) {
     val combinedRecords by viewModel.combinedRecords.collectAsStateWithLifecycle()
     val recordsSummary by viewModel.recordsSummary.collectAsStateWithLifecycle()
     val recordFilter by viewModel.recordFilter.collectAsStateWithLifecycle()
+    val recordScope by viewModel.recordScope.collectAsStateWithLifecycle()
     val nowMillis by viewModel.nowMillis.collectAsStateWithLifecycle()
 
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatialOffsetSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
     val spatialFloatSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+
+    LaunchedEffect(initialTab) {
+        currentTab = initialTab
+    }
+    val widgetGoalKey = goals.map { it.id to it.updatedAtMillis }
+    val widgetTrackerKey = trackers.map { it.id to it.updatedAtMillis }
+    val widgetSleepKey = sleepSessions.firstOrNull()?.let { session ->
+        listOf(
+            session.id,
+            session.trackingStartMillis,
+            session.trackingEndMillis ?: 0L,
+            session.mediaDurationMillis ?: 0L,
+            session.mediaPausedAfterMillis ?: 0L,
+            if (session.isActive) 1L else 0L,
+        )
+    }
+    val hasClockSensitiveWidgetState = liveSleepState.isTracking ||
+        trackers.any { it.isRunning } ||
+        goals.any { it.status == GoalStatus.ACTIVE.name }
+    val widgetClockMinute = if (hasClockSensitiveWidgetState) nowMillis / 60_000L else null
+
+    LaunchedEffect(
+        widgetGoalKey,
+        widgetTrackerKey,
+        widgetSleepKey,
+        liveSleepState.isTracking,
+        widgetClockMinute,
+    ) {
+        TempoWidget.refresh(context)
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
@@ -177,6 +230,18 @@ fun TempoApp(viewModel: MainViewModel) {
                             )
                         },
                         actions = {
+                            IconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showSecuritySheet = true
+                                },
+                                modifier = Modifier.testTag("app_security_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Lock,
+                                    contentDescription = stringResource(R.string.app_security_action),
+                                )
+                            }
                             if (currentTab == TempoTab.SLEEP) {
                                 IconButton(
                                     onClick = {
@@ -297,6 +362,7 @@ fun TempoApp(viewModel: MainViewModel) {
                         TempoTab.TRACKERS -> {
                             TrackersScreen(
                                 trackers = trackers,
+                                goals = goals,
                                 nowMillis = nowMillis,
                                 openCreateDialog = showTrackerEditor,
                                 onDismissCreateDialog = { showTrackerEditor = false },
@@ -313,8 +379,6 @@ fun TempoApp(viewModel: MainViewModel) {
                                 liveState = liveSleepState,
                                 sessions = sleepSessions,
                                 nowMillis = nowMillis,
-                                onStartInAppSensorOnly = viewModel::startInAppSensorOnlySleep,
-                                onStopInApp = viewModel::stopInAppSleep,
                                 onFinalizeInterrupted = viewModel::finalizeInterruptedSleep,
                                 onUpdateNotes = viewModel::updateSleepNotes,
                                 onDeleteSession = viewModel::deleteSleepSession,
@@ -327,7 +391,9 @@ fun TempoApp(viewModel: MainViewModel) {
                                 records = combinedRecords,
                                 summary = recordsSummary,
                                 activeFilter = recordFilter,
+                                activeScope = recordScope,
                                 onSelectFilter = viewModel::setRecordFilter,
+                                onSelectScope = viewModel::setRecordScope,
                                 onUpdateNote = viewModel::updateRecordNote,
                                 onDeleteRecord = viewModel::deleteRecord,
                             )
@@ -357,6 +423,79 @@ fun TempoApp(viewModel: MainViewModel) {
                 )
                 Spacer(modifier = Modifier.height(24.dp))
             }
+        }
+    }
+
+    if (showSecuritySheet) {
+        ModalBottomSheet(onDismissRequest = { showSecuritySheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.app_security_title),
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.app_lock_toggle),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = biometricLockEnabled,
+                        onCheckedChange = { enabled ->
+                            if (!enabled || biometricAvailable) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onBiometricLockChange(enabled)
+                            }
+                        },
+                        enabled = biometricAvailable || biometricLockEnabled,
+                    )
+                }
+                if (!biometricAvailable) {
+                    Text(
+                        text = stringResource(R.string.app_lock_unavailable),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BiometricLockScreen(onUnlockRequested: () -> Unit) {
+    androidx.compose.foundation.layout.Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Lock,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(bottom = 16.dp),
+        )
+        Text(
+            text = stringResource(R.string.app_lock_required),
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Button(
+            onClick = onUnlockRequested,
+            modifier = Modifier.padding(top = 24.dp),
+        ) {
+            Text(stringResource(R.string.app_lock_unlock))
         }
     }
 }

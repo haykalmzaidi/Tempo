@@ -1,6 +1,7 @@
 package com.example.data
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -45,6 +46,10 @@ data class TrackerEntity(
     val isRunning: Boolean = false,
     val startedAtMillis: Long? = null,
     val accumulatedMillis: Long = 0L,
+    @ColumnInfo(defaultValue = "''") val mediaLink: String = "",
+    val mediaDurationMillis: Long? = null,
+    val linkedGoalId: Long? = null,
+    val targetDurationMillis: Long? = null,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val updatedAtMillis: Long = System.currentTimeMillis(),
 )
@@ -76,20 +81,10 @@ data class SleepSessionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val trackingStartMillis: Long,
     val trackingEndMillis: Long? = null,
-    val estimatedSleepOnsetMillis: Long? = null,
-    val estimatedWakeMillis: Long? = null,
-    val restlessnessCount: Int = 0,
-    val confidencePercent: Int = 0,
-    val totalSensorWindows: Int = 0,
-    val accelWindows: Int = 0,
-    val gyroWindows: Int = 0,
-    val lightWindows: Int = 0,
-    val proximityWindows: Int = 0,
-    val audioWindows: Int = 0,
-    val sensorsStatusSummary: String = "",
-    val inferenceEngineName: String = "",
-    val inferenceExplanation: String = "",
     val isActive: Boolean = false,
     val notes: String = "",
-    val trackingMode: String = "FOREGROUND_SERVICE",
+    val mediaDurationMillis: Long? = null,
+    val mediaPausedAfterMillis: Long? = null,
+    val mediaLastTrack: String? = null,
+    @ColumnInfo(defaultValue = "''") val mediaLink: String = "",
 )

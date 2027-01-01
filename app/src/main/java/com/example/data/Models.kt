@@ -43,3 +43,9 @@ enum class RecordFilter {
     TRACKERS,
     SLEEP,
 }
+
+enum class RecordScope {
+    ALL_TIME,
+    LAST_7_DAYS,
+    LAST_30_DAYS,
+}

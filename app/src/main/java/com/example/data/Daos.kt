@@ -52,6 +52,15 @@ interface TrackerDao {
     @Query("SELECT * FROM trackers WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): TrackerEntity?
 
+    @Query("SELECT id FROM trackers WHERE isRunning = 1 AND mediaLink != ''")
+    suspend fun getRunningLinkedTrackerIds(): List<Long>
+
+    @Query("UPDATE trackers SET mediaDurationMillis = COALESCE(mediaDurationMillis, 0) + :durationMillis WHERE id = :trackerId AND mediaLink != ''")
+    suspend fun addMediaDurationMillis(trackerId: Long, durationMillis: Long)
+
+    @Query("UPDATE trackers SET linkedGoalId = NULL WHERE linkedGoalId = :goalId")
+    suspend fun clearGoalLink(goalId: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(tracker: TrackerEntity): Long
 
@@ -78,6 +87,9 @@ interface TrackerEventDao {
 
     @Query("DELETE FROM tracker_events WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM tracker_events WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 }
 
 @Dao

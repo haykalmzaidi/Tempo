@@ -1,6 +1,7 @@
 package com.example.ui.sleep
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,8 +27,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.PlayArrow
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -47,19 +51,25 @@ import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,7 +80,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -84,6 +93,10 @@ import com.example.data.SleepSessionEntity
 import com.example.sleep.LiveSleepState
 import com.example.sleep.SleepTrackingService
 import com.example.sleep.StreamAvailability
+import com.example.media.MediaPreferences
+import com.example.media.MediaSessionReader
+import com.example.media.createMediaLinkIntent
+import com.example.media.createNotificationListenerSettingsIntent
 import com.example.util.DateTimeUtils
 
 private data class SensorRowData(
@@ -93,14 +106,12 @@ private data class SensorRowData(
     val reading: String?,
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SleepScreen(
     liveState: LiveSleepState,
     sessions: List<SleepSessionEntity>,
     nowMillis: Long,
-    onStartInAppSensorOnly: () -> Unit,
-    onStopInApp: (String) -> Unit,
     onFinalizeInterrupted: (SleepSessionEntity, String) -> Unit,
     onUpdateNotes: (Long, String, String) -> Unit,
     onDeleteSession: (Long, String) -> Unit,
@@ -109,10 +120,8 @@ fun SleepScreen(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-
-    fun checkMicPermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
+    val mediaPreferences = remember(context) { MediaPreferences(context) }
+    val mediaSessionReader = remember(context) { MediaSessionReader(context) }
 
     fun checkNotifPermission(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -120,9 +129,16 @@ fun SleepScreen(
                 PackageManager.PERMISSION_GRANTED
         } else true
 
-    var micGranted by remember { mutableStateOf(checkMicPermission()) }
     var notifGranted by remember { mutableStateOf(checkNotifPermission()) }
-    var pendingStartAfterPermission by remember { mutableStateOf(false) }
+    var mediaAccessGranted by remember { mutableStateOf(mediaSessionReader.hasNotificationAccess()) }
+    var mediaAutoPauseEnabled by remember { mutableStateOf(mediaPreferences.autoPauseEnabled) }
+    var quietDelayMinutes by remember { mutableIntStateOf(mediaPreferences.quietDelayMinutes) }
+    var pauseRemotePlayback by remember { mutableStateOf(mediaPreferences.pauseRemotePlayback) }
+    var sleepMediaLink by remember { mutableStateOf(mediaPreferences.sleepMediaLink) }
+    var showMediaSettingsSheet by remember { mutableStateOf(false) }
+    var showMediaExplanation by remember { mutableStateOf(false) }
+    var showMediaOpenError by remember { mutableStateOf(false) }
+    var mediaLinkInvalid by remember { mutableStateOf(false) }
 
     var editingSession by remember { mutableStateOf<SleepSessionEntity?>(null) }
     var deletingSession by remember { mutableStateOf<SleepSessionEntity?>(null) }
@@ -131,28 +147,39 @@ fun SleepScreen(
     val msgUpdated = stringResource(R.string.sleep_updated_snackbar)
     val msgDeleted = stringResource(R.string.sleep_deleted_snackbar)
 
+    fun openMediaAccessSettings() {
+        context.startActivity(createNotificationListenerSettingsIntent())
+    }
+
+    fun requestMediaAutoPause(enabled: Boolean) {
+        if (!enabled) {
+            mediaAutoPauseEnabled = false
+            mediaPreferences.autoPauseEnabled = false
+        } else if (mediaPreferences.explanationAccepted) {
+            mediaAutoPauseEnabled = true
+            mediaPreferences.autoPauseEnabled = true
+            if (!mediaAccessGranted) openMediaAccessSettings()
+        } else {
+            showMediaExplanation = true
+        }
+    }
+
     val permissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
-        val micNowGranted = result[Manifest.permission.RECORD_AUDIO] ?: checkMicPermission()
-        micGranted = micNowGranted
         notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             result[Manifest.permission.POST_NOTIFICATIONS] ?: checkNotifPermission()
         } else true
         onRefreshAvailability()
-
-        if (pendingStartAfterPermission && micNowGranted && !liveState.isTracking) {
-            pendingStartAfterPermission = false
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            SleepTrackingService.start(context)
-        } else {
-            pendingStartAfterPermission = false
-        }
     }
 
     LifecycleResumeEffect(Unit) {
-        micGranted = checkMicPermission()
         notifGranted = checkNotifPermission()
+        mediaAccessGranted = mediaSessionReader.hasNotificationAccess()
+        mediaAutoPauseEnabled = mediaPreferences.autoPauseEnabled
+        quietDelayMinutes = mediaPreferences.quietDelayMinutes
+        pauseRemotePlayback = mediaPreferences.pauseRemotePlayback
+        sleepMediaLink = mediaPreferences.sleepMediaLink
         onRefreshAvailability()
         onPauseOrDispose { }
     }
@@ -198,14 +225,6 @@ fun SleepScreen(
                 stringResource(if (it) R.string.sleep_proximity_near else R.string.sleep_proximity_far)
             },
         ),
-        SensorRowData(
-            icon = Icons.Outlined.GraphicEq,
-            label = stringResource(R.string.sleep_sensor_mic),
-            availability = liveState.availability.microphone,
-            reading = liveState.latestReadings.latestAudioRmsDb?.let {
-                stringResource(R.string.sleep_sensor_reading_mic, it)
-            },
-        ),
     )
 
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -227,7 +246,7 @@ fun SleepScreen(
             // Permission alert (only when actually missing)
             item(key = "sleep_permissions") {
                 AnimatedVisibility(
-                    visible = !micGranted || !notifGranted,
+                    visible = !notifGranted,
                     enter = fadeIn(effectsSpec) + scaleIn(spatialFloatSpec),
                     exit = fadeOut(effectsSpec) + scaleOut(spatialFloatSpec),
                 ) {
@@ -259,31 +278,17 @@ fun SleepScreen(
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                 )
                             }
-                            if (!micGranted) {
-                                Text(
-                                    text = stringResource(R.string.sleep_permission_mic_missing),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                )
-                            }
-                            if (!notifGranted) {
-                                Text(
-                                    text = stringResource(R.string.sleep_permission_notif_missing),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.sleep_permission_notif_missing),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
                             Button(
                                 onClick = {
-                                    pendingStartAfterPermission = false
-                                    val toRequest = buildList {
-                                        if (!micGranted) add(Manifest.permission.RECORD_AUDIO)
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifGranted) {
-                                            add(Manifest.permission.POST_NOTIFICATIONS)
-                                        }
-                                    }
-                                    if (toRequest.isNotEmpty()) {
-                                        permissionsLauncher.launch(toRequest.toTypedArray())
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        permissionsLauncher.launch(
+                                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                        )
                                     }
                                 },
                                 shapes = ButtonDefaults.shapes(),
@@ -394,7 +399,7 @@ fun SleepScreen(
                 Surface(
                     shape = heroShape,
                     color = if (liveState.isTracking) {
-                        MaterialTheme.colorScheme.primaryContainer
+                        MaterialTheme.colorScheme.surfaceContainerLow
                     } else {
                         MaterialTheme.colorScheme.surfaceContainer
                     },
@@ -405,9 +410,12 @@ fun SleepScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                            .padding(
+                                horizontal = 24.dp,
+                                vertical = if (liveState.isTracking) 16.dp else 32.dp,
+                            ),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (liveState.isTracking) 12.dp else 16.dp),
                     ) {
                         AnimatedContent(
                             targetState = liveState.isTracking,
@@ -418,7 +426,20 @@ fun SleepScreen(
                             label = "sleep_hero_icon",
                         ) { tracking ->
                             if (tracking) {
-                                CircularWavyProgressIndicator(modifier = Modifier.size(56.dp))
+                                Box(
+                                    modifier = Modifier.size(56.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularWavyProgressIndicator(
+                                        modifier = Modifier.size(56.dp),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Filled.Bedtime,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
                             } else {
                                 Icon(
                                     imageVector = Icons.Filled.Bedtime,
@@ -443,7 +464,7 @@ fun SleepScreen(
                                     Text(
                                         text = DateTimeUtils.formatCompactDuration(context, elapsed),
                                         style = MaterialTheme.typography.displayMediumEmphasized.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -454,26 +475,20 @@ fun SleepScreen(
                                             DateTimeUtils.formatLocalTimeWithSeconds(context, liveState.trackingStartMillis),
                                         ),
                                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    val onsetText = liveState.latestInference?.estimatedSleepOnsetMillis?.let {
-                                        stringResource(
-                                            R.string.sleep_estimated_onset_conf_value,
-                                            DateTimeUtils.formatLocalTimeWithSeconds(context, it),
-                                            liveState.latestInference.confidencePercent,
-                                        )
-                                    } ?: stringResource(R.string.sleep_onset_pending)
                                     Text(
-                                        text = stringResource(R.string.sleep_estimated_onset_value, onsetText) +
-                                            " · " +
-                                            pluralStringResource(
-                                                R.plurals.sleep_windows_recorded,
-                                                liveState.windowsRecorded,
-                                                liveState.windowsRecorded,
-                                            ),
+                                        text = stringResource(
+                                            R.string.sleep_tracking_started_value,
+                                            DateTimeUtils.formatLocalTimeWithSeconds(context, liveState.trackingStartMillis),
+                                        ),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 } else {
                                     Text(
@@ -493,22 +508,25 @@ fun SleepScreen(
                                     if (liveState.isForegroundServiceActive) {
                                         SleepTrackingService.stop(context)
                                     } else {
-                                        onStopInApp(msgSaved)
+                                        SleepTrackingService.stop(context)
                                     }
-                                } else if (micGranted) {
-                                    SleepTrackingService.start(context)
                                 } else {
-                                    pendingStartAfterPermission = true
-                                    val toRequest = buildList {
-                                        add(Manifest.permission.RECORD_AUDIO)
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifGranted) {
-                                            add(Manifest.permission.POST_NOTIFICATIONS)
-                                        }
-                                    }
-                                    permissionsLauncher.launch(toRequest.toTypedArray())
+                                    SleepTrackingService.start(context)
                                 }
                             },
                             shapes = ButtonDefaults.shapesFor(largeHeight),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (liveState.isTracking) {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                contentColor = if (liveState.isTracking) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimary
+                                },
+                            ),
                             contentPadding = ButtonDefaults.contentPaddingFor(largeHeight, hasStartIcon = true),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -530,32 +548,28 @@ fun SleepScreen(
                             )
                         }
 
-                        if (!liveState.isTracking && !micGranted) {
-                            TextButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onStartInAppSensorOnly()
-                                },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.testTag("start_sleep_sensor_only_button"),
-                            ) {
-                                Text(stringResource(R.string.sleep_sensor_only_mode))
-                            }
-                        }
                     }
                 }
             }
 
             // Android 16 Settings-style segmented sensor group
             item(key = "header_sensors") {
-                Text(
-                    text = stringResource(R.string.sleep_sensor_status_title),
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
-                        .semantics { heading() },
-                )
+                Column(
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.sleep_sensor_status_title),
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        text = stringResource(R.string.sleep_bedside_sensor_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             itemsIndexed(sensorRows, key = { _, r -> r.label }) { index, row ->
@@ -566,13 +580,46 @@ fun SleepScreen(
                 )
             }
 
-            if (liveState.availability.detailNote.isNotBlank()) {
-                item(key = "sensor_detail_note") {
+            item(key = "media_auto_pause") {
+                SegmentedListItem(
+                    onClick = { showMediaSettingsSheet = true },
+                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                    colors = ListItemDefaults.segmentedColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Outlined.GraphicEq,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        !mediaAutoPauseEnabled -> R.string.media_status_off
+                                        mediaAccessGranted -> R.string.media_status_ready
+                                        else -> R.string.media_status_needs_access
+                                    },
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Switch(
+                                checked = mediaAutoPauseEnabled,
+                                onCheckedChange = ::requestMediaAutoPause,
+                            )
+                        }
+                    },
+                ) {
                     Text(
-                        text = liveState.availability.detailNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        text = stringResource(R.string.media_auto_pause_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -609,7 +656,6 @@ fun SleepScreen(
                     )
                 }
             }
-
             item(key = "sleep_bottom_spacer") {
                 Spacer(modifier = Modifier.height(32.dp))
             }
@@ -687,6 +733,215 @@ fun SleepScreen(
             },
         )
     }
+
+    if (showMediaSettingsSheet) {
+        ModalBottomSheet(onDismissRequest = { showMediaSettingsSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.media_settings_title),
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    text = stringResource(R.string.media_explanation_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.media_auto_pause_toggle),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = mediaAutoPauseEnabled,
+                        onCheckedChange = ::requestMediaAutoPause,
+                    )
+                }
+
+                Text(
+                    text = stringResource(
+                        R.string.media_quiet_delay_value,
+                        quietDelayMinutes,
+                    ),
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                )
+                val quietDelaySliderState = rememberSliderState(
+                    value = quietDelayMinutes.toFloat(),
+                    steps = MediaPreferences.MAX_QUIET_DELAY_MINUTES -
+                        MediaPreferences.MIN_QUIET_DELAY_MINUTES - 1,
+                    trackRange = MediaPreferences.MIN_QUIET_DELAY_MINUTES.toFloat()..
+                        MediaPreferences.MAX_QUIET_DELAY_MINUTES.toFloat(),
+                )
+                Slider(
+                    state = quietDelaySliderState,
+                    onValueChange = { value ->
+                        quietDelaySliderState.value = value
+                        quietDelayMinutes = value.toInt()
+                        mediaPreferences.quietDelayMinutes = quietDelayMinutes
+                    },
+                    enabled = mediaAutoPauseEnabled,
+                    modifier = Modifier.testTag("media_quiet_delay_slider"),
+                )
+
+                if (mediaAutoPauseEnabled && !mediaAccessGranted) {
+                    Text(
+                        text = stringResource(R.string.media_notification_access_missing),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Button(
+                        onClick = {
+                            openMediaAccessSettings()
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text(stringResource(R.string.media_notification_access))
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.media_remote_playback_toggle),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = pauseRemotePlayback,
+                        onCheckedChange = {
+                            pauseRemotePlayback = it
+                            mediaPreferences.pauseRemotePlayback = it
+                        },
+                    )
+                }
+
+                OutlinedTextField(
+                    value = sleepMediaLink,
+                    onValueChange = {
+                        sleepMediaLink = it
+                        mediaLinkInvalid = false
+                    },
+                    label = { Text(stringResource(R.string.media_link_label)) },
+                    supportingText = {
+                        Text(
+                            stringResource(
+                                if (mediaLinkInvalid) {
+                                    R.string.media_link_invalid
+                                } else {
+                                    R.string.media_link_supporting
+                                },
+                            ),
+                        )
+                    },
+                    isError = mediaLinkInvalid,
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sleep_media_link_input"),
+                )
+                Button(
+                    onClick = {
+                        if (mediaPreferences.saveSleepMediaLink(sleepMediaLink)) {
+                            sleepMediaLink = mediaPreferences.sleepMediaLink
+                            mediaLinkInvalid = false
+                        } else {
+                            mediaLinkInvalid = true
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.testTag("save_sleep_media_link_button"),
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
+
+                if (sleepMediaLink.isNotBlank()) {
+                    FilledTonalButton(
+                        onClick = {
+                            try {
+                                context.startActivity(createMediaLinkIntent(sleepMediaLink))
+                            } catch (_: ActivityNotFoundException) {
+                                showMediaOpenError = true
+                            }
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Text(stringResource(R.string.media_open_link))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (showMediaExplanation) {
+        AlertDialog(
+            onDismissRequest = { showMediaExplanation = false },
+            title = { Text(stringResource(R.string.media_explanation_title)) },
+            text = { Text(stringResource(R.string.media_explanation_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showMediaExplanation = false
+                        mediaPreferences.explanationAccepted = true
+                        mediaPreferences.autoPauseEnabled = true
+                        mediaAutoPauseEnabled = true
+                        if (!mediaAccessGranted) {
+                            openMediaAccessSettings()
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(R.string.action_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showMediaExplanation = false },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (showMediaOpenError) {
+        AlertDialog(
+            onDismissRequest = { showMediaOpenError = false },
+            title = { Text(stringResource(R.string.media_open_failed_title)) },
+            text = { Text(stringResource(R.string.media_open_failed_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { showMediaOpenError = false },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -697,17 +952,15 @@ private fun SensorSegmentedRow(
     count: Int,
 ) {
     val statusText = when (row.availability) {
-        StreamAvailability.ACTIVE -> row.reading ?: stringResource(R.string.sleep_status_listening)
+        StreamAvailability.ACTIVE -> row.reading ?: stringResource(R.string.sleep_status_active)
         StreamAvailability.AVAILABLE -> stringResource(R.string.sleep_status_available)
         StreamAvailability.MISSING_HARDWARE -> stringResource(R.string.sleep_status_missing)
-        StreamAvailability.PERMISSION_DENIED -> stringResource(R.string.sleep_status_denied)
         StreamAvailability.UNAVAILABLE -> stringResource(R.string.sleep_status_unavailable)
     }
     val statusColor = when (row.availability) {
         StreamAvailability.ACTIVE -> MaterialTheme.colorScheme.primary
         StreamAvailability.AVAILABLE -> MaterialTheme.colorScheme.onSurfaceVariant
         StreamAvailability.MISSING_HARDWARE,
-        StreamAvailability.PERMISSION_DENIED,
         StreamAvailability.UNAVAILABLE,
         -> MaterialTheme.colorScheme.error
     }
@@ -765,9 +1018,12 @@ private fun SleepSessionSegmentedRow(
         DateTimeUtils.formatLocalTime(context, session.trackingStartMillis),
     )
 
-    val onsetText = session.estimatedSleepOnsetMillis?.let {
-        DateTimeUtils.formatLocalTime(context, it)
-    } ?: stringResource(R.string.sleep_onset_pending)
+    val duration = session.trackingEndMillis?.let {
+        DateTimeUtils.formatCompactDuration(
+            context,
+            (it - session.trackingStartMillis).coerceAtLeast(0L),
+        )
+    }
 
     SegmentedListItem(
         onClick = onEdit,
@@ -787,26 +1043,7 @@ private fun SleepSessionSegmentedRow(
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = stringResource(R.string.sleep_estimated_onset_value, onsetText) +
-                        (session.estimatedWakeMillis?.let { wake ->
-                            " · " + stringResource(
-                                R.string.sleep_estimated_wake_value,
-                                DateTimeUtils.formatLocalTime(context, wake),
-                            )
-                        } ?: ""),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = pluralStringResource(
-                        R.plurals.sleep_session_stats_format,
-                        session.totalSensorWindows,
-                        session.confidencePercent,
-                        session.restlessnessCount,
-                        session.totalSensorWindows,
-                    ),
+                    text = duration ?: stringResource(R.string.detail_tracking_active),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

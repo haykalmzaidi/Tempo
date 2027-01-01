@@ -12,6 +12,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import androidx.core.content.ContextCompat
+import com.example.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,21 +37,28 @@ data class SensorAvailabilitySnapshot(
     val microphone: StreamAvailability = StreamAvailability.PERMISSION_DENIED,
     val detailNote: String = "",
 ) {
-    fun summaryText(): String = buildList {
-        add("Accel:${shortLabel(accelerometer)}")
-        add("Gyro:${shortLabel(gyroscope)}")
-        add("Light:${shortLabel(light)}")
-        add("Prox:${shortLabel(proximity)}")
-        add("Mic:${shortLabel(microphone)}")
-    }.joinToString(" · ")
+    fun summaryText(context: Context): String = context.getString(
+        R.string.sleep_sensor_summary_format,
+        context.getString(R.string.sleep_sensor_abbr_accel),
+        context.getString(accelerometer.labelResource),
+        context.getString(R.string.sleep_sensor_abbr_gyro),
+        context.getString(gyroscope.labelResource),
+        context.getString(R.string.sleep_sensor_abbr_light),
+        context.getString(light.labelResource),
+        context.getString(R.string.sleep_sensor_abbr_proximity),
+        context.getString(proximity.labelResource),
+        context.getString(R.string.sleep_sensor_abbr_mic),
+        context.getString(microphone.labelResource),
+    )
 
-    private fun shortLabel(s: StreamAvailability): String = when (s) {
-        StreamAvailability.ACTIVE -> "active"
-        StreamAvailability.AVAILABLE -> "ready"
-        StreamAvailability.MISSING_HARDWARE -> "missing"
-        StreamAvailability.PERMISSION_DENIED -> "denied"
-        StreamAvailability.UNAVAILABLE -> "error"
-    }
+    private val StreamAvailability.labelResource: Int
+        get() = when (this) {
+            StreamAvailability.ACTIVE -> R.string.sleep_status_active
+            StreamAvailability.AVAILABLE -> R.string.sleep_status_available
+            StreamAvailability.MISSING_HARDWARE -> R.string.sleep_status_missing
+            StreamAvailability.PERMISSION_DENIED -> R.string.sleep_status_denied
+            StreamAvailability.UNAVAILABLE -> R.string.sleep_status_unavailable
+        }
 }
 
 data class LiveSensorReadings(
@@ -176,7 +184,7 @@ class SensorStreamCollector(private val context: Context) : SensorEventListener 
             }
             if (!started) {
                 micStatus = StreamAvailability.UNAVAILABLE
-                micNote = "AudioRecord could not initialize on this device."
+                micNote = context.getString(R.string.sleep_error_audio_init)
             }
         }
 
@@ -269,14 +277,19 @@ class SensorStreamCollector(private val context: Context) : SensorEventListener 
                     candidate.release()
                 }
             } catch (_: SecurityException) {
-                onError("Microphone permission denied while opening AudioRecord.")
+                onError(context.getString(R.string.sleep_error_audio_permission))
                 return false
-            } catch (_: Exception) {
-                // Try next sample rate.
+            } catch (_: IllegalArgumentException) {
+                continue
+            } catch (_: IllegalStateException) {
+                continue
             }
         }
 
-        val activeRecorder = recorder ?: return false
+        val activeRecorder = recorder ?: run {
+            onError(context.getString(R.string.sleep_error_audio_init))
+            return false
+        }
 
         audioJob = scope.launch(Dispatchers.IO) {
             val buffer = ShortArray(chosenBufferSize / 2)
@@ -301,21 +314,30 @@ class SensorStreamCollector(private val context: Context) : SensorEventListener 
                             latestReadings = latestReadings.copy(latestAudioRmsDb = dbFs)
                         }
                     } else if (read < 0) {
-                        onError("AudioRecord stopped returning samples (code $read).")
+                        onError(context.getString(R.string.sleep_error_audio_read_format, read))
                         break
                     }
                 }
             } catch (_: SecurityException) {
-                onError("Microphone access revoked during tracking.")
-            } catch (_: Exception) {
-                onError("Microphone capture interrupted.")
+                onError(context.getString(R.string.sleep_error_audio_revoked))
+            } catch (_: IllegalStateException) {
+                onError(context.getString(R.string.sleep_error_audio_interrupted))
             } finally {
-                runCatching {
+                try {
                     if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                         activeRecorder.stop()
                     }
+                } catch (_: IllegalStateException) {
+                    onError(context.getString(R.string.sleep_error_audio_stop))
+                } catch (_: SecurityException) {
+                    onError(context.getString(R.string.sleep_error_audio_revoked))
+                } finally {
+                    try {
+                        activeRecorder.release()
+                    } catch (_: IllegalStateException) {
+                        onError(context.getString(R.string.sleep_error_audio_release))
+                    }
                 }
-                runCatching { activeRecorder.release() }
             }
         }
         return true

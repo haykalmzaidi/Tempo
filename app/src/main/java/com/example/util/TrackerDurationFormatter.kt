@@ -1,5 +1,10 @@
 package com.example.util
 
+import android.content.Context
+import android.icu.text.MeasureFormat
+import android.icu.text.NumberFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import com.example.data.TrackerDisplayFormat
 import java.util.Locale
 
@@ -10,30 +15,46 @@ object TrackerDurationFormatter {
     private const val SECONDS_PER_DAY = 86_400L
     private const val SECONDS_PER_YEAR = 365L * SECONDS_PER_DAY
 
-    fun format(elapsedMillis: Long, format: TrackerDisplayFormat): String {
+    fun format(context: Context, elapsedMillis: Long, format: TrackerDisplayFormat): String {
         val safeMillis = elapsedMillis.coerceAtLeast(0L)
         val totalSeconds = safeMillis / 1000L
+        val locale = context.resources.configuration.locales[0]
+        val measureFormat = MeasureFormat.getInstance(
+            locale,
+            MeasureFormat.FormatWidth.SHORT,
+        )
 
         return when (format) {
             TrackerDisplayFormat.HMS -> {
                 val hours = totalSeconds / SECONDS_PER_HOUR
                 val minutes = (totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
                 val seconds = totalSeconds % SECONDS_PER_MINUTE
-                String.format(Locale.getDefault(), "%02d:%02d:%02d", hours, minutes, seconds)
+                String.format(locale, "%02d:%02d:%02d", hours, minutes, seconds)
             }
 
             TrackerDisplayFormat.DAYS -> {
                 val days = safeMillis.toDouble() / (SECONDS_PER_DAY * 1000.0)
-                if (days < 10.0) {
-                    String.format(Locale.getDefault(), "%.4f d", days)
-                } else {
-                    String.format(Locale.getDefault(), "%.2f d", days)
-                }
+                val digits = if (days < 10.0) 4 else 2
+                MeasureFormat.getInstance(
+                    locale,
+                    MeasureFormat.FormatWidth.SHORT,
+                    NumberFormat.getInstance(locale).apply {
+                        minimumFractionDigits = digits
+                        maximumFractionDigits = digits
+                    },
+                ).format(Measure(days, MeasureUnit.DAY))
             }
 
             TrackerDisplayFormat.YEARS -> {
                 val years = safeMillis.toDouble() / (SECONDS_PER_YEAR * 1000.0)
-                String.format(Locale.getDefault(), "%.6f y", years)
+                MeasureFormat.getInstance(
+                    locale,
+                    MeasureFormat.FormatWidth.SHORT,
+                    NumberFormat.getInstance(locale).apply {
+                        minimumFractionDigits = 6
+                        maximumFractionDigits = 6
+                    },
+                ).format(Measure(years, MeasureUnit.YEAR))
             }
 
             TrackerDisplayFormat.HYBRID -> {
@@ -44,14 +65,20 @@ object TrackerDurationFormatter {
                 val hours = remAfterDays / SECONDS_PER_HOUR
                 val minutes = (remAfterDays % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
                 val seconds = remAfterDays % SECONDS_PER_MINUTE
-                String.format(
-                    Locale.getDefault(),
-                    "%dy %dd %02d:%02d:%02d",
-                    years,
-                    days,
+                val time = String.format(
+                    locale,
+                    "%02d:%02d:%02d",
                     hours,
                     minutes,
                     seconds,
+                )
+                context.getString(
+                    com.example.R.string.tracker_hybrid_format,
+                    measureFormat.formatMeasures(
+                        Measure(years, MeasureUnit.YEAR),
+                        Measure(days, MeasureUnit.DAY),
+                    ),
+                    time,
                 )
             }
         }

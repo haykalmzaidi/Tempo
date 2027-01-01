@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -100,15 +101,12 @@ fun GoalsScreen(
     val msgCompleted = stringResource(R.string.goal_completed_snackbar)
     val msgDeleted = stringResource(R.string.goal_deleted_snackbar)
 
-    val activeGoals = remember(goals) {
-        goals.filter { runCatching { GoalStatus.valueOf(it.status) }.getOrDefault(GoalStatus.ACTIVE) == GoalStatus.ACTIVE }
+    val goalsByStatus = remember(goals) {
+        goals.groupBy { GoalStatus.valueOf(it.status) }
     }
-    val pausedGoals = remember(goals) {
-        goals.filter { runCatching { GoalStatus.valueOf(it.status) }.getOrDefault(GoalStatus.ACTIVE) == GoalStatus.PAUSED }
-    }
-    val completedGoals = remember(goals) {
-        goals.filter { runCatching { GoalStatus.valueOf(it.status) }.getOrDefault(GoalStatus.ACTIVE) == GoalStatus.COMPLETED }
-    }
+    val activeGoals = goalsByStatus[GoalStatus.ACTIVE].orEmpty()
+    val pausedGoals = goalsByStatus[GoalStatus.PAUSED].orEmpty()
+    val completedGoals = goalsByStatus[GoalStatus.COMPLETED].orEmpty()
 
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
@@ -289,14 +287,15 @@ private fun GoalSegmentedItem(
     onComplete: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val snapshot = remember(goal, nowMillis) {
-        GoalScheduleCalculator.calculate(goal, nowMillis)
+    val snapshot = remember(goal, nowMillis, context) {
+        GoalScheduleCalculator.calculate(goal, nowMillis, context)
     }
-    val status = runCatching { GoalStatus.valueOf(goal.status) }.getOrDefault(GoalStatus.ACTIVE)
-    val mode = runCatching { GoalScheduleMode.valueOf(goal.scheduleMode) }.getOrDefault(GoalScheduleMode.DEADLINE)
+    val status = GoalStatus.valueOf(goal.status)
+    val mode = GoalScheduleMode.valueOf(goal.scheduleMode)
     val modeLabel = when (mode) {
         GoalScheduleMode.DATE_RANGE -> stringResource(R.string.goal_mode_label_date_range)
         GoalScheduleMode.DEADLINE -> stringResource(R.string.goal_mode_label_deadline)

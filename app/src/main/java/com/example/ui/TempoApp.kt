@@ -143,7 +143,7 @@ fun TempoApp(viewModel: MainViewModel) {
                             icon = {
                                 Icon(
                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = stringResource(tab.labelRes),
+                                    contentDescription = null,
                                 )
                             },
                             label = {
@@ -250,7 +250,7 @@ fun TempoApp(viewModel: MainViewModel) {
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = stringResource(tab.labelRes),
+                                            contentDescription = null,
                                         )
                                     },
                                     label = {

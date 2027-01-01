@@ -56,12 +56,12 @@ class SleepTrackingService : Service() {
                         0
                     }
                     ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
-                } catch (e: SecurityException) {
-                    controller.reportError("Foreground microphone service blocked by system: ${e.message ?: "permission required"}")
+                } catch (_: SecurityException) {
+                    controller.reportError(getString(R.string.sleep_error_service_blocked))
                     stopSelf()
                     return START_NOT_STICKY
-                } catch (e: IllegalStateException) {
-                    controller.reportError("Could not start foreground service: ${e.message ?: "background restriction"}")
+                } catch (_: IllegalStateException) {
+                    controller.reportError(getString(R.string.sleep_error_service_restricted))
                     stopSelf()
                     return START_NOT_STICKY
                 }

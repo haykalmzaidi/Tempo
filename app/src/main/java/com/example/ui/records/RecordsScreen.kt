@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.RecordFilter
+import com.example.data.GoalEventType
+import com.example.data.TrackerEventType
 import com.example.ui.RecordItem
 import com.example.ui.RecordsSummary
 import com.example.util.DateTimeUtils
@@ -60,6 +63,7 @@ fun RecordsScreen(
     onUpdateNote: (RecordItem, String, String) -> Unit,
     onDeleteRecord: (RecordItem, String) -> Unit,
 ) {
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var selectedItem by remember { mutableStateOf<RecordItem?>(null) }
 
@@ -68,9 +72,9 @@ fun RecordsScreen(
     val todayLabel = stringResource(R.string.records_section_today)
     val yesterdayLabel = stringResource(R.string.records_section_yesterday)
 
-    val grouped = remember(records, todayLabel, yesterdayLabel) {
+    val grouped = remember(records, todayLabel, yesterdayLabel, context) {
         records.groupBy { item ->
-            DateTimeUtils.formatDateSectionLabel(item.timestampMillis, todayLabel, yesterdayLabel)
+            DateTimeUtils.formatDateSectionLabel(context, item.timestampMillis, todayLabel, yesterdayLabel)
         }
     }
 
@@ -118,7 +122,7 @@ fun RecordsScreen(
                         MetricColumn(
                             label = stringResource(R.string.records_summary_avg_sleep),
                             value = summary.avgEstimatedSleepMillis?.let {
-                                DateTimeUtils.formatHoursMinutes(it)
+                                DateTimeUtils.formatHoursMinutes(context, it)
                             } ?: stringResource(R.string.value_dash),
                             modifier = Modifier.weight(1f),
                         )
@@ -227,7 +231,7 @@ fun RecordsScreen(
                             },
                             trailingContent = {
                                 Text(
-                                    text = DateTimeUtils.formatLocalTime(item.timestampMillis),
+                                    text = DateTimeUtils.formatLocalTime(context, item.timestampMillis),
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -280,7 +284,7 @@ private fun MetricColumn(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = value,
@@ -309,11 +313,11 @@ private fun resolveRecordTitle(item: RecordItem): String = when (item) {
 @Composable
 private fun resolveRecordSubtitle(item: RecordItem): String = when (item) {
     is RecordItem.GoalEventItem -> {
-        val label = item.event.eventType.lowercase().replaceFirstChar { it.uppercase() }
+        val label = stringResource(GoalEventType.valueOf(item.event.eventType).labelResource())
         stringResource(R.string.records_subtitle_goal, label)
     }
     is RecordItem.TrackerEventItem -> {
-        val label = item.event.eventType.lowercase().replaceFirstChar { it.uppercase() }
+        val label = stringResource(TrackerEventType.valueOf(item.event.eventType).labelResource())
         stringResource(R.string.records_subtitle_tracker, label)
     }
     is RecordItem.SleepSessionItem -> {

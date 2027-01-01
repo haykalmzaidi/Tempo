@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -93,6 +94,7 @@ fun TrackersScreen(
     onLogMilestone: (TrackerEntity, String, String) -> Unit,
     onDeleteTracker: (TrackerEntity, String) -> Unit,
 ) {
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var editingTracker by remember { mutableStateOf<TrackerEntity?>(null) }
     var deletingTracker by remember { mutableStateOf<TrackerEntity?>(null) }
@@ -180,13 +182,12 @@ fun TrackersScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val elapsed = TempoRepository.computeTrackerElapsed(target, nowMillis)
-                    val format = runCatching { TrackerDisplayFormat.valueOf(target.displayFormat) }
-                        .getOrDefault(TrackerDisplayFormat.HMS)
+                    val format = TrackerDisplayFormat.valueOf(target.displayFormat)
                     Text(
                         text = stringResource(
                             R.string.tracker_milestone_header_format,
                             target.name,
-                            TrackerDurationFormatter.format(elapsed, format),
+                            TrackerDurationFormatter.format(context, elapsed, format),
                         ),
                         style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.primary,
@@ -300,14 +301,14 @@ private fun TrackerHeroModule(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val format = runCatching { TrackerDisplayFormat.valueOf(tracker.displayFormat) }
-        .getOrDefault(TrackerDisplayFormat.HMS)
+    val format = TrackerDisplayFormat.valueOf(tracker.displayFormat)
     val elapsedMillis = TempoRepository.computeTrackerElapsed(tracker, nowMillis)
-    val formatted = remember(elapsedMillis, format) {
-        TrackerDurationFormatter.format(elapsedMillis, format)
+    val formatted = remember(context, elapsedMillis, format) {
+        TrackerDurationFormatter.format(context, elapsedMillis, format)
     }
 
     val containerShape = ListItemDefaults.segmentedShapes(index = 0, count = 1).shape
@@ -328,7 +329,7 @@ private fun TrackerHeroModule(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Top metadata row + overflow menu
@@ -437,7 +438,7 @@ private fun TrackerHeroModule(
                     Text(
                         text = stringResource(
                             R.string.tracker_started_at,
-                            DateTimeUtils.formatLocalDateTime(start),
+                            DateTimeUtils.formatLocalDateTime(context, start),
                         ),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -499,6 +500,7 @@ private fun TrackerHeroModule(
                             DropdownMenuItem(
                                 text = { Text(label) },
                                 onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onFormatSelected(option)
                                     state.dismiss()
                                 },

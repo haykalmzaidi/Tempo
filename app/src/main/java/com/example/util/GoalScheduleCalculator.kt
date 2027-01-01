@@ -1,5 +1,7 @@
 package com.example.util
 
+import android.content.Context
+import com.example.R
 import com.example.data.GoalEntity
 import com.example.data.GoalScheduleMode
 import com.example.data.GoalStatus
@@ -15,11 +17,9 @@ data class GoalProgressSnapshot(
 
 object GoalScheduleCalculator {
 
-    fun calculate(goal: GoalEntity, nowMillis: Long): GoalProgressSnapshot {
-        val mode = runCatching { GoalScheduleMode.valueOf(goal.scheduleMode) }
-            .getOrDefault(GoalScheduleMode.DEADLINE)
-        val status = runCatching { GoalStatus.valueOf(goal.status) }
-            .getOrDefault(GoalStatus.ACTIVE)
+    fun calculate(goal: GoalEntity, nowMillis: Long, context: Context): GoalProgressSnapshot {
+        val mode = GoalScheduleMode.valueOf(goal.scheduleMode)
+        val status = GoalStatus.valueOf(goal.status)
 
         val effectiveNow = when (status) {
             GoalStatus.PAUSED -> goal.pausedAtMillis ?: nowMillis
@@ -27,13 +27,14 @@ object GoalScheduleCalculator {
             GoalStatus.ACTIVE -> nowMillis
         }
 
-        val summary = buildScheduleSummary(goal, mode)
+        val summary = buildScheduleSummary(goal, mode, context)
 
         if (status == GoalStatus.COMPLETED) {
-            val doneTime = goal.completedAtMillis?.let { DateTimeUtils.formatLocalDateTime(it) } ?: "Completed"
+            val doneTime = goal.completedAtMillis?.let { DateTimeUtils.formatLocalDateTime(context, it) }
+                ?: context.getString(R.string.goal_completed_without_time)
             return GoalProgressSnapshot(
                 progress = 1f,
-                remainingLabel = "Completed · $doneTime",
+                remainingLabel = context.getString(R.string.goal_completed_at_format, doneTime),
                 scheduleSummary = summary,
                 isOverdue = false,
                 isInActiveWindow = false,
@@ -48,6 +49,7 @@ object GoalScheduleCalculator {
                     ?: (goal.createdAtMillis + 86_400_000L),
                 nowMillis = effectiveNow,
                 summary = summary,
+                context = context,
             )
 
             GoalScheduleMode.DEADLINE -> calculateDateSpan(
@@ -56,6 +58,7 @@ object GoalScheduleCalculator {
                     ?: (goal.createdAtMillis + 86_400_000L),
                 nowMillis = effectiveNow,
                 summary = summary,
+                context = context,
             )
 
             GoalScheduleMode.CLOCK_WINDOW -> calculateClockWindow(
@@ -64,17 +67,19 @@ object GoalScheduleCalculator {
                 repeatDaysMask = 0,
                 nowMillis = effectiveNow,
                 summary = summary,
+                context = context,
             )
 
             GoalScheduleMode.HYBRID -> calculateHybrid(
                 goal = goal,
                 nowMillis = effectiveNow,
                 summary = summary,
+                context = context,
             )
         }
 
         return if (status == GoalStatus.PAUSED) {
-            raw.copy(remainingLabel = "Paused · ${raw.remainingLabel}")
+            raw.copy(remainingLabel = context.getString(R.string.goal_paused_format, raw.remainingLabel))
         } else {
             raw
         }
@@ -85,19 +90,26 @@ object GoalScheduleCalculator {
         endMillis: Long,
         nowMillis: Long,
         summary: String,
+        context: Context,
     ): GoalProgressSnapshot {
         val total = (endMillis - startMillis).coerceAtLeast(1L)
         return when {
             nowMillis < startMillis -> GoalProgressSnapshot(
                 progress = 0f,
-                remainingLabel = "Starts in ${DateTimeUtils.formatCompactDuration(startMillis - nowMillis)}",
+                remainingLabel = context.getString(
+                    R.string.goal_starts_in_format,
+                    DateTimeUtils.formatCompactDuration(context, startMillis - nowMillis),
+                ),
                 scheduleSummary = summary,
                 isOverdue = false,
                 isInActiveWindow = false,
             )
             nowMillis >= endMillis -> GoalProgressSnapshot(
                 progress = 1f,
-                remainingLabel = "Ended ${DateTimeUtils.formatCompactDuration(nowMillis - endMillis)} ago",
+                remainingLabel = context.getString(
+                    R.string.goal_ended_ago_format,
+                    DateTimeUtils.formatCompactDuration(context, nowMillis - endMillis),
+                ),
                 scheduleSummary = summary,
                 isOverdue = true,
                 isInActiveWindow = false,
@@ -107,7 +119,10 @@ object GoalScheduleCalculator {
                 val remaining = endMillis - nowMillis
                 GoalProgressSnapshot(
                     progress = (elapsed.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f),
-                    remainingLabel = "${DateTimeUtils.formatCompactDuration(remaining)} remaining",
+                    remainingLabel = context.getString(
+                        R.string.goal_time_left_format,
+                        DateTimeUtils.formatCompactDuration(context, remaining),
+                    ),
                     scheduleSummary = summary,
                     isOverdue = false,
                     isInActiveWindow = true,
@@ -122,6 +137,7 @@ object GoalScheduleCalculator {
         repeatDaysMask: Int,
         nowMillis: Long,
         summary: String,
+        context: Context,
     ): GoalProgressSnapshot {
         val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
         val isOvernight = endMinute <= startMinute
@@ -148,7 +164,10 @@ object GoalScheduleCalculator {
                 val progress = ((nowMillis - yStart).toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
                 return GoalProgressSnapshot(
                     progress = progress,
-                    remainingLabel = "${DateTimeUtils.formatCompactDuration(yEnd - nowMillis)} left in window",
+                    remainingLabel = context.getString(
+                        R.string.goal_window_left_format,
+                        DateTimeUtils.formatCompactDuration(context, yEnd - nowMillis),
+                    ),
                     scheduleSummary = summary,
                     isOverdue = false,
                     isInActiveWindow = true,
@@ -162,7 +181,10 @@ object GoalScheduleCalculator {
             val progress = ((nowMillis - todayStart).toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
             return GoalProgressSnapshot(
                 progress = progress,
-                remainingLabel = "${DateTimeUtils.formatCompactDuration(todayEnd - nowMillis)} left in window",
+                remainingLabel = context.getString(
+                    R.string.goal_window_left_format,
+                    DateTimeUtils.formatCompactDuration(context, todayEnd - nowMillis),
+                ),
                 scheduleSummary = summary,
                 isOverdue = false,
                 isInActiveWindow = true,
@@ -181,7 +203,10 @@ object GoalScheduleCalculator {
             if (candidateStart > nowMillis) {
                 return GoalProgressSnapshot(
                     progress = 0f,
-                    remainingLabel = "Next window in ${DateTimeUtils.formatCompactDuration(candidateStart - nowMillis)}",
+                    remainingLabel = context.getString(
+                        R.string.goal_next_window_format,
+                        DateTimeUtils.formatCompactDuration(context, candidateStart - nowMillis),
+                    ),
                     scheduleSummary = summary,
                     isOverdue = false,
                     isInActiveWindow = false,
@@ -191,7 +216,7 @@ object GoalScheduleCalculator {
 
         return GoalProgressSnapshot(
             progress = 0f,
-            remainingLabel = "No repeat days selected",
+            remainingLabel = context.getString(R.string.goal_no_repeat_days),
             scheduleSummary = summary,
             isOverdue = false,
             isInActiveWindow = false,
@@ -202,6 +227,7 @@ object GoalScheduleCalculator {
         goal: GoalEntity,
         nowMillis: Long,
         summary: String,
+        context: Context,
     ): GoalProgressSnapshot {
         val startDateMillis = goal.startDateUtcMillis?.let { DateTimeUtils.utcDateToLocalDayBoundary(it, endOfDay = false) }
             ?: goal.createdAtMillis
@@ -210,7 +236,10 @@ object GoalScheduleCalculator {
         if (nowMillis < startDateMillis) {
             return GoalProgressSnapshot(
                 progress = 0f,
-                remainingLabel = "Starts in ${DateTimeUtils.formatCompactDuration(startDateMillis - nowMillis)}",
+                remainingLabel = context.getString(
+                    R.string.goal_starts_in_format,
+                    DateTimeUtils.formatCompactDuration(context, startDateMillis - nowMillis),
+                ),
                 scheduleSummary = summary,
                 isOverdue = false,
                 isInActiveWindow = false,
@@ -219,7 +248,10 @@ object GoalScheduleCalculator {
         if (endDateMillis != null && nowMillis > endDateMillis) {
             return GoalProgressSnapshot(
                 progress = 1f,
-                remainingLabel = "Ended ${DateTimeUtils.formatCompactDuration(nowMillis - endDateMillis)} ago",
+                remainingLabel = context.getString(
+                    R.string.goal_ended_ago_format,
+                    DateTimeUtils.formatCompactDuration(context, nowMillis - endDateMillis),
+                ),
                 scheduleSummary = summary,
                 isOverdue = true,
                 isInActiveWindow = false,
@@ -232,10 +264,14 @@ object GoalScheduleCalculator {
             repeatDaysMask = goal.repeatDaysMask,
             nowMillis = nowMillis,
             summary = summary,
+            context = context,
         )
 
         val dateSuffix = if (endDateMillis != null) {
-            " · ${DateTimeUtils.formatCompactDuration(endDateMillis - nowMillis)} to end"
+            context.getString(
+                R.string.goal_end_remaining_format,
+                DateTimeUtils.formatCompactDuration(context, endDateMillis - nowMillis),
+            )
         } else {
             ""
         }
@@ -262,30 +298,48 @@ object GoalScheduleCalculator {
         }.timeInMillis
     }
 
-    private fun buildScheduleSummary(goal: GoalEntity, mode: GoalScheduleMode): String {
-        val startDate = goal.startDateUtcMillis?.let { DateTimeUtils.formatUtcDate(it) }
-        val endDate = goal.endDateUtcMillis?.let { DateTimeUtils.formatUtcDate(it) }
+    private fun buildScheduleSummary(goal: GoalEntity, mode: GoalScheduleMode, context: Context): String {
+        val startDate = goal.startDateUtcMillis?.let { DateTimeUtils.formatUtcDate(context, it) }
+        val endDate = goal.endDateUtcMillis?.let { DateTimeUtils.formatUtcDate(context, it) }
         val windowText = if (goal.windowStartMinute != null && goal.windowEndMinute != null) {
-            val overnight = if (goal.windowEndMinute <= goal.windowStartMinute) " (+1d)" else ""
-            "${DateTimeUtils.formatMinuteOfDay(goal.windowStartMinute)} → ${DateTimeUtils.formatMinuteOfDay(goal.windowEndMinute)}$overnight"
+            val range = context.getString(
+                R.string.goal_schedule_range_format,
+                DateTimeUtils.formatMinuteOfDay(context, goal.windowStartMinute),
+                DateTimeUtils.formatMinuteOfDay(context, goal.windowEndMinute),
+            )
+            range + if (goal.windowEndMinute <= goal.windowStartMinute) {
+                context.getString(R.string.goal_overnight_suffix)
+            } else {
+                ""
+            }
         } else null
 
         return when (mode) {
-            GoalScheduleMode.DATE_RANGE -> "${startDate ?: "Start"} → ${endDate ?: "End"}"
-            GoalScheduleMode.DEADLINE -> "Due ${endDate ?: "unset"}"
-            GoalScheduleMode.CLOCK_WINDOW -> windowText ?: "Daily window"
+            GoalScheduleMode.DATE_RANGE -> context.getString(
+                R.string.goal_schedule_range_format,
+                startDate ?: context.getString(R.string.goal_schedule_start),
+                endDate ?: context.getString(R.string.goal_schedule_end),
+            )
+            GoalScheduleMode.DEADLINE -> context.getString(
+                R.string.goal_schedule_due_format,
+                endDate ?: context.getString(R.string.goal_schedule_unset),
+            )
+            GoalScheduleMode.CLOCK_WINDOW -> windowText ?: context.getString(R.string.goal_schedule_daily_window)
             GoalScheduleMode.HYBRID -> buildString {
-                if (startDate != null && endDate != null) append("$startDate → $endDate")
-                else if (endDate != null) append("Due $endDate")
+                if (startDate != null && endDate != null) {
+                    append(context.getString(R.string.goal_schedule_range_format, startDate, endDate))
+                } else if (endDate != null) {
+                    append(context.getString(R.string.goal_schedule_due_format, endDate))
+                }
                 if (windowText != null) {
                     if (isNotEmpty()) append(" · ")
                     append(windowText)
                 }
                 if (goal.repeatDaysMask != 0) {
                     if (isNotEmpty()) append(" · ")
-                    append(DateTimeUtils.formatRepeatDays(goal.repeatDaysMask))
+                    append(DateTimeUtils.formatRepeatDays(context, goal.repeatDaysMask))
                 }
-            }.ifBlank { "Hybrid schedule" }
+            }.ifBlank { context.getString(R.string.goal_schedule_hybrid) }
         }
     }
 }

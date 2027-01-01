@@ -1,7 +1,15 @@
 package com.example.util
 
+import android.content.Context
+import android.icu.text.DateFormat as IcuDateFormat
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
+import android.icu.util.TimeZone as IcuTimeZone
+import android.icu.util.ULocale
+import android.text.format.DateFormat as AndroidDateFormat
+import com.example.R
 import java.text.DateFormatSymbols
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -10,51 +18,66 @@ import kotlin.math.abs
 
 object DateTimeUtils {
 
-    val WEEKDAY_BITS: List<Pair<Int, String>>
-        get() {
-            val symbols = DateFormatSymbols.getInstance(Locale.getDefault()).shortWeekdays
-            return listOf(
-                0 to symbols[Calendar.MONDAY],
-                1 to symbols[Calendar.TUESDAY],
-                2 to symbols[Calendar.WEDNESDAY],
-                3 to symbols[Calendar.THURSDAY],
-                4 to symbols[Calendar.FRIDAY],
-                5 to symbols[Calendar.SATURDAY],
-                6 to symbols[Calendar.SUNDAY],
-            )
+    fun weekdayBits(context: Context): List<Pair<Int, String>> {
+        val symbols = DateFormatSymbols.getInstance(context.resources.configuration.locales[0]).shortWeekdays
+        return listOf(
+            0 to symbols[Calendar.MONDAY],
+            1 to symbols[Calendar.TUESDAY],
+            2 to symbols[Calendar.WEDNESDAY],
+            3 to symbols[Calendar.THURSDAY],
+            4 to symbols[Calendar.FRIDAY],
+            5 to symbols[Calendar.SATURDAY],
+            6 to symbols[Calendar.SUNDAY],
+        )
+    }
+
+    private fun locale(context: Context): Locale = context.resources.configuration.locales[0]
+
+    private fun timeSkeleton(context: Context, includeSeconds: Boolean): String {
+        val hour = if (AndroidDateFormat.is24HourFormat(context)) "H" else "h"
+        return hour + "m" + if (includeSeconds) "s" else ""
+    }
+
+    private fun formatDateTime(
+        context: Context,
+        millis: Long,
+        skeleton: String,
+        utc: Boolean = false,
+    ): String {
+        val locale = locale(context)
+        val formatter = IcuDateFormat.getInstanceForSkeleton(skeleton, ULocale.forLocale(locale))
+        formatter.timeZone = if (utc) {
+            IcuTimeZone.getTimeZone("UTC")
+        } else {
+            IcuTimeZone.getDefault()
         }
-
-    private fun dateFormat(pattern: String, utc: Boolean = false): SimpleDateFormat {
-        return SimpleDateFormat(pattern, Locale.getDefault()).apply {
-            if (utc) timeZone = TimeZone.getTimeZone("UTC")
-        }
+        return formatter.format(Date(millis))
     }
 
-    fun formatUtcDate(utcMillis: Long): String {
-        return dateFormat("MMM d, yyyy", utc = true).format(Date(utcMillis))
-    }
+    fun formatUtcDate(context: Context, utcMillis: Long): String =
+        formatDateTime(context, utcMillis, "yMMMd", utc = true)
 
-    fun formatLocalDate(millis: Long): String {
-        return dateFormat("MMM d, yyyy", utc = false).format(Date(millis))
-    }
+    fun formatLocalDate(context: Context, millis: Long): String =
+        formatDateTime(context, millis, "yMMMd")
 
-    fun formatLocalDateTime(millis: Long): String {
-        return dateFormat("MMM d, yyyy · HH:mm", utc = false).format(Date(millis))
-    }
+    fun formatLocalDateTime(context: Context, millis: Long): String =
+        formatDateTime(context, millis, "yMMMd${timeSkeleton(context, includeSeconds = false)}")
 
-    fun formatLocalTime(millis: Long): String {
-        return dateFormat("HH:mm", utc = false).format(Date(millis))
-    }
+    fun formatLocalTime(context: Context, millis: Long): String =
+        formatDateTime(context, millis, timeSkeleton(context, includeSeconds = false))
 
-    fun formatLocalTimeWithSeconds(millis: Long): String {
-        return dateFormat("HH:mm:ss", utc = false).format(Date(millis))
-    }
+    fun formatLocalTimeWithSeconds(context: Context, millis: Long): String =
+        formatDateTime(context, millis, timeSkeleton(context, includeSeconds = true))
 
-    fun formatMinuteOfDay(minuteOfDay: Int): String {
+    fun formatMinuteOfDay(context: Context, minuteOfDay: Int): String {
         val safe = ((minuteOfDay % 1440) + 1440) % 1440
-        val h = safe / 60
-        val m = safe % 60
-        return String.format(Locale.getDefault(), "%02d:%02d", h, m)
+        val calendar = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, safe / 60)
+            set(Calendar.MINUTE, safe % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return formatLocalTime(context, calendar.timeInMillis)
     }
 
     /**
@@ -113,31 +136,46 @@ object DateTimeUtils {
 
     fun isBitSet(mask: Int, bitIndex: Int): Boolean = (mask and (1 shl bitIndex)) != 0
 
-    fun formatRepeatDays(mask: Int): String {
-        if (mask == 0) return "Every day"
-        val labels = WEEKDAY_BITS.filter { isBitSet(mask, it.first) }.map { it.second }
-        if (labels.size == 7) return "Every day"
+    fun formatRepeatDays(context: Context, mask: Int): String {
+        val days = weekdayBits(context)
+        if (mask == 0) return context.getString(R.string.goal_repeat_every_day)
+        val labels = days.filter { isBitSet(mask, it.first) }.map { it.second }
+        if (labels.size == 7) return context.getString(R.string.goal_repeat_every_day)
         return labels.joinToString(", ")
     }
 
-    fun formatCompactDuration(millis: Long): String {
-        val isNegative = millis < 0L
-        val totalSeconds = abs(millis) / 1000L
+    fun formatCompactDuration(context: Context, millis: Long): String {
+        val totalSeconds = abs(millis / 1000L)
         val days = totalSeconds / 86_400L
         val hours = (totalSeconds % 86_400L) / 3_600L
         val minutes = (totalSeconds % 3_600L) / 60L
         val seconds = totalSeconds % 60L
-
-        val core = when {
-            days > 0L -> String.format(Locale.getDefault(), "%dd %02dh %02dm", days, hours, minutes)
-            hours > 0L -> String.format(Locale.getDefault(), "%dh %02dm %02ds", hours, minutes, seconds)
-            minutes > 0L -> String.format(Locale.getDefault(), "%dm %02ds", minutes, seconds)
-            else -> String.format(Locale.getDefault(), "%ds", seconds)
+        val measures = buildList {
+            when {
+                days > 0L -> {
+                    add(Measure(days, MeasureUnit.DAY))
+                    add(Measure(hours, MeasureUnit.HOUR))
+                    add(Measure(minutes, MeasureUnit.MINUTE))
+                }
+                hours > 0L -> {
+                    add(Measure(hours, MeasureUnit.HOUR))
+                    add(Measure(minutes, MeasureUnit.MINUTE))
+                    add(Measure(seconds, MeasureUnit.SECOND))
+                }
+                minutes > 0L -> {
+                    add(Measure(minutes, MeasureUnit.MINUTE))
+                    add(Measure(seconds, MeasureUnit.SECOND))
+                }
+                else -> add(Measure(seconds, MeasureUnit.SECOND))
+            }
         }
-        return if (isNegative) "-$core" else core
+        val formatted = MeasureFormat.getInstance(locale(context), MeasureFormat.FormatWidth.SHORT)
+            .formatMeasures(*measures.toTypedArray())
+        return if (millis < 0L) context.getString(R.string.value_negative_duration, formatted) else formatted
     }
 
     fun formatDateSectionLabel(
+        context: Context,
         millis: Long,
         todayLabel: String,
         yesterdayLabel: String,
@@ -159,17 +197,18 @@ object DateTimeUtils {
         ) {
             return yesterdayLabel
         }
-        return formatLocalDate(millis)
+        return formatLocalDate(context, millis)
     }
 
-    fun formatHoursMinutes(millis: Long): String {
-        val totalMinutes = (abs(millis) / 60_000L)
+    fun formatHoursMinutes(context: Context, millis: Long): String {
+        val totalMinutes = abs(millis / 60_000L)
         val hours = totalMinutes / 60L
         val minutes = totalMinutes % 60L
-        return if (hours > 0L) {
-            String.format(Locale.getDefault(), "%dh %02dm", hours, minutes)
-        } else {
-            String.format(Locale.getDefault(), "%dm", minutes)
+        val measures = buildList {
+            if (hours > 0L) add(Measure(hours, MeasureUnit.HOUR))
+            if (minutes > 0L || hours == 0L) add(Measure(minutes, MeasureUnit.MINUTE))
         }
+        return MeasureFormat.getInstance(locale(context), MeasureFormat.FormatWidth.SHORT)
+            .formatMeasures(*measures.toTypedArray())
     }
 }

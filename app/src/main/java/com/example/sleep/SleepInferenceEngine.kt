@@ -1,5 +1,7 @@
 package com.example.sleep
 
+import android.content.Context
+import com.example.R
 import kotlin.math.roundToInt
 
 /**
@@ -55,11 +57,12 @@ interface SleepInferenceEngine {
  * Produces zero fabricated values when sensors or permissions are unavailable.
  */
 class OfflineHeuristicSleepEngine(
+    private val context: Context,
     private val minConsecutiveAsleepWindows: Int = 3,
     private val minLatencyWindowsBeforeOnset: Int = 1,
 ) : SleepInferenceEngine {
 
-    override val name: String = "OfflineHeuristicSleepEngine v1"
+    override val name: String = ENGINE_ID
 
     override fun infer(
         trackingStartMillis: Long,
@@ -73,7 +76,7 @@ class OfflineHeuristicSleepEngine(
                 restlessnessCount = 0,
                 confidencePercent = 0,
                 engineName = name,
-                explanation = "No sensor windows recorded yet. Estimated sleep onset requires real on-device sensor or audio windows.",
+                explanation = context.getString(R.string.sleep_inference_waiting),
                 asleepWindowCount = 0,
             )
         }
@@ -92,7 +95,7 @@ class OfflineHeuristicSleepEngine(
                 restlessnessCount = 0,
                 confidencePercent = 0,
                 engineName = name,
-                explanation = "No sensors or microphone permission produced readable samples during this session.",
+                explanation = context.getString(R.string.sleep_inference_no_signals),
                 asleepWindowCount = 0,
             )
         }
@@ -116,15 +119,25 @@ class OfflineHeuristicSleepEngine(
             }
         }
 
-        val windowWord = if (windows.size == 1) "window" else "windows"
-        val signalWord = if (modalityCount == 1) "signal" else "signals"
         val onsetIdx = onsetIndex ?: return SleepInferenceResult(
             estimatedSleepOnsetMillis = null,
             estimatedWakeMillis = null,
             restlessnessCount = 0,
             confidencePercent = (modalityCount * 6).coerceIn(0, 30),
             engineName = name,
-            explanation = "Insufficient sustained stillness, low light, or quiet audio windows to estimate sleep onset (recorded ${windows.size} $windowWord across $modalityCount $signalWord).",
+            explanation = context.getString(
+                R.string.sleep_inference_insufficient_format,
+                context.resources.getQuantityString(
+                    R.plurals.sleep_inference_windows_count,
+                    windows.size,
+                    windows.size,
+                ),
+                context.resources.getQuantityString(
+                    R.plurals.sleep_inference_signals_count,
+                    modalityCount,
+                    modalityCount,
+                ),
+            ),
             asleepWindowCount = asleepFlags.count { it },
         )
 
@@ -167,15 +180,27 @@ class OfflineHeuristicSleepEngine(
             .coerceIn(10, 95)
 
         val signalNames = buildList {
-            if (hasAccel) add("accelerometer")
-            if (hasGyro) add("gyroscope")
-            if (hasLight) add("light")
-            if (hasProx) add("proximity")
-            if (hasAudio) add("audio RMS")
+            if (hasAccel) add(context.getString(R.string.sleep_inference_accel))
+            if (hasGyro) add(context.getString(R.string.sleep_inference_gyro))
+            if (hasLight) add(context.getString(R.string.sleep_inference_light))
+            if (hasProx) add(context.getString(R.string.sleep_inference_proximity))
+            if (hasAudio) add(context.getString(R.string.sleep_inference_audio))
         }.joinToString(", ")
 
-        val explanation = "On-device estimate from ${windows.size} $windowWord using $signalNames. " +
-            "Sleep onset detected after $minConsecutiveAsleepWindows consecutive quiet/still windows."
+        val explanation = context.getString(
+            R.string.sleep_inference_estimate_format,
+            context.resources.getQuantityString(
+                R.plurals.sleep_inference_windows_count,
+                windows.size,
+                windows.size,
+            ),
+            signalNames,
+            context.resources.getQuantityString(
+                R.plurals.sleep_inference_quiet_windows_count,
+                minConsecutiveAsleepWindows,
+                minConsecutiveAsleepWindows,
+            ),
+        )
 
         return SleepInferenceResult(
             estimatedSleepOnsetMillis = estimatedOnset,
@@ -245,5 +270,9 @@ class OfflineHeuristicSleepEngine(
         }
 
         return if (totalWeight > 0.0) weightedScore / totalWeight else null
+    }
+
+    companion object {
+        const val ENGINE_ID = "offline_heuristic_v1"
     }
 }

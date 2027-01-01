@@ -1,6 +1,7 @@
 package com.example.sleep
 
 import android.content.Context
+import com.example.R
 import com.example.data.SleepSessionEntity
 import com.example.data.TempoRepository
 import kotlinx.coroutines.CoroutineScope
@@ -17,7 +18,6 @@ import kotlinx.coroutines.launch
 data class LiveSleepState(
     val isTracking: Boolean = false,
     val isForegroundServiceActive: Boolean = false,
-    val trackingModeLabel: String = "Idle",
     val activeSessionId: Long? = null,
     val trackingStartMillis: Long? = null,
     val windowsRecorded: Int = 0,
@@ -39,7 +39,7 @@ data class LiveSleepState(
 class SleepTrackerController(
     private val context: Context,
     private val repository: TempoRepository,
-    private val inferenceEngine: SleepInferenceEngine = OfflineHeuristicSleepEngine(),
+    private val inferenceEngine: SleepInferenceEngine = OfflineHeuristicSleepEngine(context),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val collector = SensorStreamCollector(context)
@@ -80,7 +80,6 @@ class SleepTrackerController(
         _state.value = LiveSleepState(
             isTracking = true,
             isForegroundServiceActive = isForegroundService,
-            trackingModeLabel = if (isForegroundService) "Foreground service (sensors + mic)" else "In-app sensor-only",
             trackingStartMillis = now,
             availability = collector.currentAvailability(),
             latestReadings = collector.currentReadings(),
@@ -94,9 +93,9 @@ class SleepTrackerController(
                     trackingEndMillis = null,
                     estimatedSleepOnsetMillis = null,
                     estimatedWakeMillis = null,
-                    sensorsStatusSummary = collector.currentAvailability().summaryText(),
+                    sensorsStatusSummary = collector.currentAvailability().summaryText(context),
                     inferenceEngineName = inferenceEngine.name,
-                    inferenceExplanation = "Tracking active. Collecting real sensor windows before estimating sleep onset.",
+                    inferenceExplanation = context.getString(R.string.sleep_tracking_active),
                     isActive = true,
                     trackingMode = currentTrackingMode,
                 ),
@@ -146,7 +145,7 @@ class SleepTrackerController(
             recordedWindows.add(lastWindow)
         }
 
-        val finalAvailabilitySummary = collector.currentAvailability().summaryText()
+        val finalAvailabilitySummary = collector.currentAvailability().summaryText(context)
         collector.stop()
 
         val id = currentSessionId
@@ -195,7 +194,6 @@ class SleepTrackerController(
         _state.value = LiveSleepState(
             isTracking = false,
             isForegroundServiceActive = false,
-            trackingModeLabel = "Idle",
             availability = collector.inspectStaticAvailability(),
             latestInference = inference,
         )
@@ -215,7 +213,7 @@ class SleepTrackerController(
                 trackingEndMillis = System.currentTimeMillis(),
                 isActive = false,
                 inferenceExplanation = session.inferenceExplanation.ifBlank {
-                    "Session finalized after process interruption."
+                    context.getString(R.string.sleep_session_finalized_after_interrupt)
                 },
             ),
         )
@@ -233,7 +231,7 @@ class SleepTrackerController(
         val lightCount = snapshot.count { it.lightLuxMean != null }
         val proxCount = snapshot.count { it.proximityNear != null }
         val audioCount = snapshot.count { it.audioRmsDb != null }
-        val statusSummary = collector.currentAvailability().summaryText()
+        val statusSummary = collector.currentAvailability().summaryText(context)
 
         _state.value = _state.value.copy(
             windowsRecorded = snapshot.size,

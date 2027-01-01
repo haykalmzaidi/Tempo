@@ -367,7 +367,7 @@ fun SleepScreen(
                                     Text(
                                         text = stringResource(
                                             R.string.sleep_interrupted_started_at,
-                                            DateTimeUtils.formatLocalDateTime(orphan.trackingStartMillis),
+                                            DateTimeUtils.formatLocalDateTime(context, orphan.trackingStartMillis),
                                         ),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -441,7 +441,7 @@ fun SleepScreen(
                                 if (active && liveState.trackingStartMillis != null) {
                                     val elapsed = (nowMillis - liveState.trackingStartMillis).coerceAtLeast(0L)
                                     Text(
-                                        text = DateTimeUtils.formatCompactDuration(elapsed),
+                                        text = DateTimeUtils.formatCompactDuration(context, elapsed),
                                         style = MaterialTheme.typography.displayMediumEmphasized.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         textAlign = TextAlign.Center,
@@ -451,7 +451,7 @@ fun SleepScreen(
                                     Text(
                                         text = stringResource(
                                             R.string.sleep_tracking_started_value,
-                                            DateTimeUtils.formatLocalTimeWithSeconds(liveState.trackingStartMillis),
+                                            DateTimeUtils.formatLocalTimeWithSeconds(context, liveState.trackingStartMillis),
                                         ),
                                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -459,7 +459,7 @@ fun SleepScreen(
                                     val onsetText = liveState.latestInference?.estimatedSleepOnsetMillis?.let {
                                         stringResource(
                                             R.string.sleep_estimated_onset_conf_value,
-                                            DateTimeUtils.formatLocalTimeWithSeconds(it),
+                                            DateTimeUtils.formatLocalTimeWithSeconds(context, it),
                                             liveState.latestInference.confidencePercent,
                                         )
                                     } ?: stringResource(R.string.sleep_onset_pending)
@@ -558,7 +558,7 @@ fun SleepScreen(
                     style = MaterialTheme.typography.titleSmallEmphasized,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
                         .semantics { heading() },
                 )
             }
@@ -589,7 +589,7 @@ fun SleepScreen(
                     style = MaterialTheme.typography.titleSmallEmphasized,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
                         .semantics { heading() },
                 )
             }
@@ -756,21 +756,22 @@ private fun SleepSessionSegmentedRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     val timeRange = session.trackingEndMillis?.let { end ->
         stringResource(
             R.string.sleep_tracking_range_value,
-            DateTimeUtils.formatLocalTime(session.trackingStartMillis),
-            DateTimeUtils.formatLocalTime(end),
+            DateTimeUtils.formatLocalTime(context, session.trackingStartMillis),
+            DateTimeUtils.formatLocalTime(context, end),
         )
     } ?: stringResource(
         R.string.sleep_tracking_started_value,
-        DateTimeUtils.formatLocalTime(session.trackingStartMillis),
+        DateTimeUtils.formatLocalTime(context, session.trackingStartMillis),
     )
 
     val onsetText = session.estimatedSleepOnsetMillis?.let {
-        DateTimeUtils.formatLocalTime(it)
+        DateTimeUtils.formatLocalTime(context, it)
     } ?: stringResource(R.string.sleep_onset_pending)
 
     SegmentedListItem(
@@ -789,13 +790,13 @@ private fun SleepSessionSegmentedRow(
             )
         },
         supportingContent = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = stringResource(R.string.sleep_estimated_onset_value, onsetText) +
                         (session.estimatedWakeMillis?.let { wake ->
                             " · " + stringResource(
                                 R.string.sleep_estimated_wake_value,
-                                DateTimeUtils.formatLocalTime(wake),
+                                DateTimeUtils.formatLocalTime(context, wake),
                             )
                         } ?: ""),
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
@@ -873,7 +874,7 @@ private fun SleepSessionSegmentedRow(
         },
     ) {
         Text(
-            text = DateTimeUtils.formatLocalDate(session.trackingStartMillis),
+            text = DateTimeUtils.formatLocalDate(context, session.trackingStartMillis),
             style = MaterialTheme.typography.titleMediumEmphasized,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

@@ -24,6 +24,7 @@
     <string name="action_more">More options</string>
     <string name="value_dash">—</string>
     <string name="value_percent_format">%1$d%%</string>
+    <string name="value_negative_duration">-%1$s</string>
 
     <!-- Goals -->
     <string name="goals_new">New goal</string>
@@ -63,6 +64,25 @@
     <string name="goal_deleted_snackbar">Goal deleted</string>
     <string name="goal_reopen">Reopen</string>
     <string name="goal_meta_format">%1$s · %2$s</string>
+    <string name="goal_repeat_every_day">Every day</string>
+    <string name="goal_completed_at_format">Done · %1$s</string>
+    <string name="goal_completed_without_time">Done</string>
+    <string name="goal_paused_format">Paused · %1$s</string>
+    <string name="goal_starts_in_format">Starts in %1$s</string>
+    <string name="goal_ended_ago_format">Ended %1$s ago</string>
+    <string name="goal_time_left_format">%1$s left</string>
+    <string name="goal_window_left_format">%1$s left in window</string>
+    <string name="goal_next_window_format">Next in %1$s</string>
+    <string name="goal_no_repeat_days">No repeat days selected</string>
+    <string name="goal_end_remaining_format"> · %1$s to end</string>
+    <string name="goal_overnight_suffix"> (+1 day)</string>
+    <string name="goal_schedule_start">Start</string>
+    <string name="goal_schedule_end">End</string>
+    <string name="goal_schedule_unset">Unset</string>
+    <string name="goal_schedule_due_format">Due %1$s</string>
+    <string name="goal_schedule_daily_window">Daily window</string>
+    <string name="goal_schedule_hybrid">Hybrid schedule</string>
+    <string name="goal_schedule_range_format">%1$s → %2$s</string>
 
     <!-- Trackers -->
     <string name="trackers_new">New tracker</string>
@@ -93,6 +113,7 @@
     <string name="tracker_milestone_snackbar">Milestone logged</string>
     <string name="tracker_reset_snackbar">Tracker reset</string>
     <string name="tracker_deleted_snackbar">Tracker deleted</string>
+    <string name="tracker_hybrid_format">%1$s · %2$s</string>
 
     <!-- Sleep -->
     <string name="sleep_info_title">Offline sleep tracking</string>
@@ -127,6 +148,35 @@
     <string name="sleep_status_missing">Missing</string>
     <string name="sleep_status_denied">Denied</string>
     <string name="sleep_status_unavailable">Unavailable</string>
+    <string name="sleep_sensor_summary_format">%1$s: %2$s · %3$s: %4$s · %5$s: %6$s · %7$s: %8$s · %9$s: %10$s</string>
+    <string name="sleep_sensor_abbr_accel">Accel</string>
+    <string name="sleep_sensor_abbr_gyro">Gyro</string>
+    <string name="sleep_sensor_abbr_light">Light</string>
+    <string name="sleep_sensor_abbr_proximity">Prox</string>
+    <string name="sleep_sensor_abbr_mic">Mic</string>
+    <string name="sleep_status_active">Active</string>
+    <string name="sleep_error_audio_init">Audio capture could not start.</string>
+    <string name="sleep_error_audio_permission">Microphone permission was denied.</string>
+    <string name="sleep_error_audio_read_format">Audio capture stopped (code %1$d).</string>
+    <string name="sleep_error_audio_revoked">Microphone access was revoked.</string>
+    <string name="sleep_error_audio_interrupted">Audio capture was interrupted.</string>
+    <string name="sleep_error_audio_stop">Audio capture could not stop cleanly.</string>
+    <string name="sleep_error_audio_release">Audio capture could not be released cleanly.</string>
+    <string name="sleep_error_service_blocked">Microphone tracking was blocked by system permissions.</string>
+    <string name="sleep_error_service_restricted">Microphone tracking was blocked by a background restriction.</string>
+    <string name="sleep_inference_waiting">Waiting for sensor windows.</string>
+    <string name="sleep_inference_no_signals">No sensor readings captured.</string>
+    <string name="sleep_inference_insufficient_format">Not enough sensor data · %1$s · %2$s</string>
+    <string name="sleep_inference_estimate_format">Estimate · %1$s · %2$s · %3$s</string>
+    <string name="sleep_inference_accel">accelerometer</string>
+    <string name="sleep_inference_gyro">gyroscope</string>
+    <string name="sleep_inference_light">light</string>
+    <string name="sleep_inference_proximity">proximity</string>
+    <string name="sleep_inference_audio">audio RMS</string>
+    <string name="sleep_mode_foreground">Sensors and microphone</string>
+    <string name="sleep_mode_sensor_only">Sensors only</string>
+    <string name="sleep_tracking_active">Tracking active</string>
+    <string name="sleep_session_finalized_after_interrupt">Session ended after interruption.</string>
     <string name="sleep_sessions_title">History</string>
     <string name="sleep_sessions_empty">No sessions yet</string>
     <string name="sleep_tracking_started_value">Started %1$s</string>
@@ -142,6 +192,18 @@
     <plurals name="sleep_session_stats_format">
         <item quantity="one">%1$d%% conf · %2$d restless · %3$d win</item>
         <item quantity="other">%1$d%% conf · %2$d restless · %3$d wins</item>
+    </plurals>
+    <plurals name="sleep_inference_windows_count">
+        <item quantity="one">%1$d window</item>
+        <item quantity="other">%1$d windows</item>
+    </plurals>
+    <plurals name="sleep_inference_signals_count">
+        <item quantity="one">%1$d signal</item>
+        <item quantity="other">%1$d signals</item>
+    </plurals>
+    <plurals name="sleep_inference_quiet_windows_count">
+        <item quantity="one">%1$d quiet window</item>
+        <item quantity="other">%1$d quiet windows</item>
     </plurals>
     <string name="sleep_sensor_only_mode">Sensor-only</string>
     <string name="sleep_session_notes">Session notes</string>
@@ -177,6 +239,17 @@
     <string name="records_deleted_snackbar">Record deleted</string>
     <string name="records_subtitle_goal">Goal · %1$s</string>
     <string name="records_subtitle_tracker">Tracker · %1$s</string>
+    <string name="goal_event_created">Created</string>
+    <string name="goal_event_edited">Edited</string>
+    <string name="goal_event_paused">Paused</string>
+    <string name="goal_event_resumed">Resumed</string>
+    <string name="goal_event_completed">Completed</string>
+    <string name="goal_event_reopened">Reopened</string>
+    <string name="tracker_event_created">Created</string>
+    <string name="tracker_event_started">Started</string>
+    <string name="tracker_event_paused">Paused</string>
+    <string name="tracker_event_milestone">Milestone</string>
+    <string name="tracker_event_reset">Reset</string>
     <string name="detail_recorded">Recorded</string>
     <string name="detail_event_type">Event type</string>
     <string name="detail_elapsed_at_event">Elapsed at event</string>
@@ -190,7 +263,7 @@
     <string name="detail_estimate_confidence">Estimate confidence</string>
     <string name="detail_restlessness_events">Restlessness events</string>
     <string name="detail_inference_engine">Inference engine</string>
-    <string name="detail_default_engine_name">OfflineHeuristicSleepEngine</string>
+    <string name="detail_default_engine_name">On-device heuristic v1</string>
     <string name="detail_tracking_mode">Tracking mode</string>
     <string name="detail_sensor_windows_title">Sensor window counts</string>
     <string name="detail_total_windows">Total windows</string>

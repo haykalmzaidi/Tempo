@@ -95,7 +95,7 @@ class TempoRepository(
     }
 
     suspend fun togglePauseGoal(goal: GoalEntity, nowMillis: Long = System.currentTimeMillis()) {
-        val currentStatus = runCatching { GoalStatus.valueOf(goal.status) }.getOrDefault(GoalStatus.ACTIVE)
+        val currentStatus = GoalStatus.valueOf(goal.status)
         when (currentStatus) {
             GoalStatus.ACTIVE -> {
                 goalDao.update(

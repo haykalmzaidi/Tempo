@@ -56,7 +56,7 @@ fun TrackerEditorDialog(
     var notes by remember(editing) { mutableStateOf(editing?.notes.orEmpty()) }
     var format by remember(editing) {
         mutableStateOf(
-            editing?.let { runCatching { TrackerDisplayFormat.valueOf(it.displayFormat) }.getOrNull() }
+            editing?.let { TrackerDisplayFormat.valueOf(it.displayFormat) }
                 ?: TrackerDisplayFormat.HMS,
         )
     }
@@ -155,6 +155,7 @@ fun TrackerEditorDialog(
                                 DropdownMenuItem(
                                     text = { Text(label) },
                                     onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         format = option
                                         state.dismiss()
                                     },

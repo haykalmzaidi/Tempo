@@ -33,12 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.GoalEventType
+import com.example.data.TrackerEventType
+import com.example.sleep.OfflineHeuristicSleepEngine
+import com.example.sleep.SleepTrackerController
 import com.example.ui.RecordItem
 import com.example.util.DateTimeUtils
 
@@ -52,6 +57,7 @@ fun RecordDetailSheet(
     onSaveNote: (RecordItem, String) -> Unit,
     onDelete: (RecordItem) -> Unit,
 ) {
+    val context = LocalContext.current
     var noteDraft by remember(item.key) { mutableStateOf(item.note) }
     var confirmDelete by remember { mutableStateOf(false) }
     val mediumHeight = ButtonDefaults.MediumContainerHeight
@@ -80,28 +86,32 @@ fun RecordDetailSheet(
                 is RecordItem.GoalEventItem -> {
                     DetailRow(
                         label = stringResource(R.string.detail_recorded),
-                        value = DateTimeUtils.formatLocalDateTime(item.event.timestampMillis),
+                        value = DateTimeUtils.formatLocalDateTime(context, item.event.timestampMillis),
                         tabular = true,
                     )
                     DetailRow(
                         label = stringResource(R.string.detail_event_type),
-                        value = item.event.eventType,
+                        value = stringResource(
+                            GoalEventType.valueOf(item.event.eventType).labelResource(),
+                        ),
                     )
                 }
 
                 is RecordItem.TrackerEventItem -> {
                     DetailRow(
                         label = stringResource(R.string.detail_recorded),
-                        value = DateTimeUtils.formatLocalDateTime(item.event.timestampMillis),
+                        value = DateTimeUtils.formatLocalDateTime(context, item.event.timestampMillis),
                         tabular = true,
                     )
                     DetailRow(
                         label = stringResource(R.string.detail_event_type),
-                        value = item.event.eventType,
+                        value = stringResource(
+                            TrackerEventType.valueOf(item.event.eventType).labelResource(),
+                        ),
                     )
                     DetailRow(
                         label = stringResource(R.string.detail_elapsed_at_event),
-                        value = DateTimeUtils.formatCompactDuration(item.event.elapsedMillisAtEvent),
+                        value = DateTimeUtils.formatCompactDuration(context, item.event.elapsedMillisAtEvent),
                         tabular = true,
                     )
                 }
@@ -110,30 +120,30 @@ fun RecordDetailSheet(
                     val s = item.session
                     DetailRow(
                         label = stringResource(R.string.detail_tracking_started),
-                        value = DateTimeUtils.formatLocalDateTime(s.trackingStartMillis),
+                        value = DateTimeUtils.formatLocalDateTime(context, s.trackingStartMillis),
                         tabular = true,
                     )
                     DetailRow(
                         label = stringResource(R.string.detail_tracking_ended),
-                        value = s.trackingEndMillis?.let { DateTimeUtils.formatLocalDateTime(it) }
+                        value = s.trackingEndMillis?.let { DateTimeUtils.formatLocalDateTime(context, it) }
                             ?: stringResource(R.string.detail_tracking_active),
                         tabular = true,
                     )
                     val trackedDur = (s.trackingEndMillis ?: System.currentTimeMillis()) - s.trackingStartMillis
                     DetailRow(
                         label = stringResource(R.string.detail_tracked_duration),
-                        value = DateTimeUtils.formatCompactDuration(trackedDur),
+                        value = DateTimeUtils.formatCompactDuration(context, trackedDur),
                         tabular = true,
                     )
                     DetailRow(
                         label = stringResource(R.string.detail_estimated_onset),
-                        value = s.estimatedSleepOnsetMillis?.let { DateTimeUtils.formatLocalDateTime(it) }
+                        value = s.estimatedSleepOnsetMillis?.let { DateTimeUtils.formatLocalDateTime(context, it) }
                             ?: stringResource(R.string.sleep_onset_pending),
                         tabular = true,
                     )
                     DetailRow(
                         label = stringResource(R.string.detail_estimated_wake),
-                        value = s.estimatedWakeMillis?.let { DateTimeUtils.formatLocalDateTime(it) }
+                        value = s.estimatedWakeMillis?.let { DateTimeUtils.formatLocalDateTime(context, it) }
                             ?: stringResource(R.string.value_dash),
                         tabular = true,
                     )
@@ -141,7 +151,10 @@ fun RecordDetailSheet(
                     if (s.estimatedSleepOnsetMillis != null && estEnd != null) {
                         DetailRow(
                             label = stringResource(R.string.detail_estimated_sleep_duration),
-                            value = DateTimeUtils.formatCompactDuration((estEnd - s.estimatedSleepOnsetMillis).coerceAtLeast(0L)),
+                            value = DateTimeUtils.formatCompactDuration(
+                                context,
+                                (estEnd - s.estimatedSleepOnsetMillis).coerceAtLeast(0L),
+                            ),
                             tabular = true,
                         )
                     }
@@ -157,13 +170,19 @@ fun RecordDetailSheet(
                     )
                     DetailRow(
                         label = stringResource(R.string.detail_inference_engine),
-                        value = s.inferenceEngineName.ifBlank {
-                            stringResource(R.string.detail_default_engine_name)
+                        value = when (s.inferenceEngineName) {
+                            "", OfflineHeuristicSleepEngine.ENGINE_ID, "OfflineHeuristicSleepEngine v1" ->
+                                stringResource(R.string.detail_default_engine_name)
+                            else -> error("Unknown sleep inference engine: ${s.inferenceEngineName}")
                         },
                     )
                     DetailRow(
                         label = stringResource(R.string.detail_tracking_mode),
-                        value = s.trackingMode,
+                        value = when (s.trackingMode) {
+                            SleepTrackerController.MODE_FOREGROUND_MIC -> stringResource(R.string.sleep_mode_foreground)
+                            SleepTrackerController.MODE_IN_APP_SENSOR_ONLY -> stringResource(R.string.sleep_mode_sensor_only)
+                            else -> error("Unknown sleep tracking mode: ${s.trackingMode}")
+                        },
                     )
                     HorizontalDivider()
                     Text(
@@ -177,20 +196,6 @@ fun RecordDetailSheet(
                     DetailRow(stringResource(R.string.detail_light_windows), s.lightWindows.toString(), tabular = true)
                     DetailRow(stringResource(R.string.detail_proximity_windows), s.proximityWindows.toString(), tabular = true)
                     DetailRow(stringResource(R.string.detail_audio_windows), s.audioWindows.toString(), tabular = true)
-                    if (s.sensorsStatusSummary.isNotBlank()) {
-                        Text(
-                            text = s.sensorsStatusSummary,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (s.inferenceExplanation.isNotBlank()) {
-                        Text(
-                            text = s.inferenceExplanation,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
             }
 

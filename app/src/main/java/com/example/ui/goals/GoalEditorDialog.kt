@@ -22,7 +22,6 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -48,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,7 +57,7 @@ import com.example.data.GoalEntity
 import com.example.data.GoalScheduleMode
 import com.example.util.DateTimeUtils
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun GoalEditorDialog(
     editing: GoalEntity?,
@@ -75,6 +75,7 @@ fun GoalEditorDialog(
     ) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
     val todayUtc = remember { DateTimeUtils.todayAsUtcMidnightMillis() }
     val defaultEndUtc = remember { todayUtc + 7L * 86_400_000L }
 
@@ -83,7 +84,7 @@ fun GoalEditorDialog(
     var notes by remember(editing) { mutableStateOf(editing?.notes.orEmpty()) }
     var mode by remember(editing) {
         mutableStateOf(
-            editing?.let { runCatching { GoalScheduleMode.valueOf(it.scheduleMode) }.getOrNull() }
+            editing?.let { GoalScheduleMode.valueOf(it.scheduleMode) }
                 ?: GoalScheduleMode.DEADLINE,
         )
     }
@@ -204,6 +205,7 @@ fun GoalEditorDialog(
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { Text(label) },
                                     onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         mode = option
                                         validationError = null
                                         state.dismiss()
@@ -253,8 +255,8 @@ fun GoalEditorDialog(
                         Text(
                             text = stringResource(
                                 R.string.goal_date_range_value,
-                                DateTimeUtils.formatUtcDate(startDateUtc),
-                                DateTimeUtils.formatUtcDate(endDateUtc),
+                                DateTimeUtils.formatUtcDate(context, startDateUtc),
+                                DateTimeUtils.formatUtcDate(context, endDateUtc),
                             ),
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             maxLines = 1,
@@ -281,7 +283,7 @@ fun GoalEditorDialog(
                         Text(
                             text = stringResource(
                                 R.string.goal_deadline_value,
-                                DateTimeUtils.formatUtcDate(endDateUtc),
+                                DateTimeUtils.formatUtcDate(context, endDateUtc),
                             ),
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             maxLines = 1,
@@ -310,7 +312,7 @@ fun GoalEditorDialog(
                             )
                             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                             Text(
-                                text = DateTimeUtils.formatMinuteOfDay(startMinute),
+                                text = DateTimeUtils.formatMinuteOfDay(context, startMinute),
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
                                 softWrap = false,
@@ -331,7 +333,7 @@ fun GoalEditorDialog(
                             )
                             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                             Text(
-                                text = DateTimeUtils.formatMinuteOfDay(endMinute),
+                                text = DateTimeUtils.formatMinuteOfDay(context, endMinute),
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
                                 softWrap = false,
@@ -358,7 +360,7 @@ fun GoalEditorDialog(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        DateTimeUtils.WEEKDAY_BITS.forEach { (bit, label) ->
+                        DateTimeUtils.weekdayBits(context).forEach { (bit, label) ->
                             val selected = DateTimeUtils.isBitSet(repeatDaysMask, bit)
                             FilterChip(
                                 selected = selected,

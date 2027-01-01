@@ -493,6 +493,7 @@ private fun TrackerHeroModule(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

@@ -2,8 +2,10 @@ package com.example.ui.sleep
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -36,14 +38,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Sensors
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -132,6 +135,8 @@ fun SleepScreen(
         } else true
 
     var notifGranted by remember { mutableStateOf(checkNotifPermission()) }
+    var notifPrompted by remember { mutableStateOf(false) }
+    var pendingStartAfterPermission by remember { mutableStateOf(false) }
     var mediaAccessGranted by remember { mutableStateOf(mediaSessionReader.hasNotificationAccess()) }
     var mediaAutoPauseEnabled by remember { mutableStateOf(mediaPreferences.autoPauseEnabled) }
     var quietDelayMinutes by remember { mutableIntStateOf(mediaPreferences.quietDelayMinutes) }
@@ -153,6 +158,23 @@ fun SleepScreen(
         context.startActivity(createNotificationListenerSettingsIntent())
     }
 
+    fun openAppNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.fromParts("package", context.packageName, null)
+            }
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            // No settings activity available.
+        }
+    }
+
     fun requestMediaAutoPause(enabled: Boolean) {
         if (!enabled) {
             mediaAutoPauseEnabled = false
@@ -172,6 +194,11 @@ fun SleepScreen(
         notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             result[Manifest.permission.POST_NOTIFICATIONS] ?: checkNotifPermission()
         } else true
+        notifPrompted = true
+        if (pendingStartAfterPermission) {
+            pendingStartAfterPermission = false
+            SleepTrackingService.start(context)
+        }
         onRefreshAvailability()
     }
 
@@ -231,7 +258,6 @@ fun SleepScreen(
 
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatialFloatSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val largeHeight = ButtonDefaults.LargeContainerHeight
     val heroShape = ListItemDefaults.segmentedShapes(index = 0, count = 1).shape
 
     Column(
@@ -245,16 +271,16 @@ fun SleepScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
-            // Permission alert (only when actually missing)
+            // Calm contextual notification notice (only shown after user declines or returns missing)
             item(key = "sleep_permissions") {
                 AnimatedVisibility(
-                    visible = !notifGranted,
+                    visible = !notifGranted && notifPrompted,
                     enter = fadeIn(effectsSpec) + scaleIn(spatialFloatSpec),
                     exit = fadeOut(effectsSpec) + scaleOut(spatialFloatSpec),
                 ) {
                     Surface(
                         shape = heroShape,
-                        color = MaterialTheme.colorScheme.errorContainer,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 12.dp),
@@ -270,31 +296,29 @@ fun SleepScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.WarningAmber,
+                                    imageVector = Icons.Outlined.NotificationsNone,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 )
                                 Text(
                                     text = stringResource(R.string.sleep_permission_banner_title),
                                     style = MaterialTheme.typography.titleSmallEmphasized,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 )
                             }
                             Text(
                                 text = stringResource(R.string.sleep_permission_notif_missing),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
                             )
-                            Button(
-                                onClick = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        permissionsLauncher.launch(
-                                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                                        )
-                                    }
-                                },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.testTag("grant_sleep_permissions_button"),
+                            TextButton(
+                                onClick = ::openAppNotificationSettings,
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                ),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("grant_sleep_permissions_button"),
                             ) {
                                 Text(stringResource(R.string.action_grant_permission))
                             }
@@ -530,21 +554,25 @@ fun SleepScreen(
                             }
                         }
 
-                        // Dominant pill-shaped Expressive Start/Stop button
+                        // Balanced standard M3 Start/Stop button
                         Button(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 if (liveState.isTracking) {
-                                    if (liveState.isForegroundServiceActive) {
-                                        SleepTrackingService.stop(context)
-                                    } else {
-                                        SleepTrackingService.stop(context)
-                                    }
+                                    SleepTrackingService.stop(context)
+                                } else if (
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !notifGranted &&
+                                    !notifPrompted
+                                ) {
+                                    pendingStartAfterPermission = true
+                                    permissionsLauncher.launch(
+                                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                    )
                                 } else {
                                     SleepTrackingService.start(context)
                                 }
                             },
-                            shapes = ButtonDefaults.shapesFor(largeHeight),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (liveState.isTracking) {
                                     MaterialTheme.colorScheme.surfaceContainerHigh
@@ -557,18 +585,18 @@ fun SleepScreen(
                                     MaterialTheme.colorScheme.onPrimary
                                 },
                             ),
-                            contentPadding = ButtonDefaults.contentPaddingFor(largeHeight, hasStartIcon = true),
+                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .defaultMinSize(minHeight = largeHeight)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag(if (liveState.isTracking) "stop_sleep_button" else "start_sleep_button"),
                         ) {
                             Icon(
                                 imageVector = if (liveState.isTracking) Icons.Filled.Stop else Icons.Filled.PlayArrow,
                                 contentDescription = null,
-                                modifier = Modifier.size(ButtonDefaults.iconSizeFor(largeHeight)),
+                                modifier = Modifier.size(ButtonDefaults.IconSize),
                             )
-                            Spacer(Modifier.size(ButtonDefaults.iconSpacingFor(largeHeight)))
+                            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                             Text(
                                 text = stringResource(
                                     if (liveState.isTracking) R.string.sleep_stop_tracking else R.string.sleep_start_tracking,
@@ -579,6 +607,68 @@ fun SleepScreen(
                         }
 
                     }
+                }
+            }
+
+            // Playback section (separated from hardware live sensors)
+            item(key = "header_playback") {
+                Text(
+                    text = stringResource(R.string.sleep_playback_title),
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                        .semantics { heading() },
+                )
+            }
+
+            item(key = "media_auto_pause") {
+                val mediaStatus = stringResource(
+                    when {
+                        !mediaAutoPauseEnabled -> R.string.media_status_off
+                        mediaAccessGranted -> R.string.media_status_ready
+                        else -> R.string.media_status_needs_access
+                    },
+                )
+                val mediaDesc = stringResource(R.string.media_auto_pause_desc)
+                SegmentedListItem(
+                    onClick = { showMediaSettingsSheet = true },
+                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
+                    colors = ListItemDefaults.segmentedColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                    leadingContent = {
+                        Icon(
+                            imageVector = Icons.Outlined.GraphicEq,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    supportingContent = {
+                        Text(
+                            text = "$mediaStatus • $mediaDesc",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (mediaAutoPauseEnabled && !mediaAccessGranted) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = mediaAutoPauseEnabled,
+                            onCheckedChange = ::requestMediaAutoPause,
+                        )
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.media_auto_pause_title),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
@@ -610,54 +700,6 @@ fun SleepScreen(
                 )
             }
 
-            item(key = "media_auto_pause") {
-                SegmentedListItem(
-                    onClick = { showMediaSettingsSheet = true },
-                    shapes = ListItemDefaults.segmentedShapes(index = 0, count = 1),
-                    colors = ListItemDefaults.segmentedColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Outlined.GraphicEq,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = stringResource(
-                                when {
-                                    !mediaAutoPauseEnabled -> R.string.media_status_off
-                                    mediaAccessGranted -> R.string.media_status_ready
-                                    else -> R.string.media_status_needs_access
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (mediaAutoPauseEnabled && !mediaAccessGranted) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = mediaAutoPauseEnabled,
-                            onCheckedChange = ::requestMediaAutoPause,
-                        )
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.media_auto_pause_title),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
             // History segmented group
             item(key = "header_sessions") {
                 Text(
@@ -672,12 +714,26 @@ fun SleepScreen(
 
             if (savedSessions.isEmpty()) {
                 item(key = "sessions_empty") {
-                    Text(
-                        text = stringResource(R.string.sleep_sessions_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 32.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Bedtime,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(40.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.sleep_sessions_empty),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             } else {
                 itemsIndexed(savedSessions, key = { _, s -> s.id }) { index, session ->

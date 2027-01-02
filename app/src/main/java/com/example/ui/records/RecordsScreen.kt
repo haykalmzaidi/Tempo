@@ -1,9 +1,10 @@
 package com.example.ui.records
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Flag
@@ -56,7 +56,7 @@ import com.example.ui.RecordItem
 import com.example.ui.RecordsSummary
 import com.example.util.DateTimeUtils
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun RecordsScreen(
     records: List<RecordItem>,
@@ -67,6 +67,7 @@ fun RecordsScreen(
     onSelectScope: (RecordScope) -> Unit,
     onUpdateNote: (RecordItem, String, String) -> Unit,
     onDeleteRecord: (RecordItem, String) -> Unit,
+    isLoaded: Boolean = true,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -192,14 +193,14 @@ fun RecordsScreen(
                 }
             }
 
-            // Clean filter chip strip
+            // Wrapping filter chip strip
             item(key = "records_filters") {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
                         .padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     RecordFilter.entries.forEach { filter ->
                         val labelRes = when (filter) {
@@ -216,13 +217,7 @@ fun RecordsScreen(
                                     onSelectFilter(filter)
                                 }
                             },
-                            label = {
-                                Text(
-                                    text = stringResource(labelRes),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            },
+                            label = { Text(text = stringResource(labelRes), maxLines = 1) },
                             modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}"),
                         )
                     }
@@ -230,12 +225,12 @@ fun RecordsScreen(
             }
 
             item(key = "records_scope_filters") {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
                         .padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     RecordScope.entries.forEach { scope ->
                         val labelRes = when (scope) {
@@ -251,20 +246,16 @@ fun RecordsScreen(
                                     onSelectScope(scope)
                                 }
                             },
-                            label = {
-                                Text(
-                                    text = stringResource(labelRes),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            },
+                            label = { Text(text = stringResource(labelRes), maxLines = 1) },
                             modifier = Modifier.testTag("scope_chip_${scope.name.lowercase()}"),
                         )
                     }
                 }
             }
 
-            if (records.isEmpty()) {
+            if (!isLoaded) {
+                // Wait for initial data emission before showing the empty state.
+            } else if (records.isEmpty()) {
                 item(key = "records_empty") {
                     EmptyRecordsState(modifier = Modifier.animateItem())
                 }

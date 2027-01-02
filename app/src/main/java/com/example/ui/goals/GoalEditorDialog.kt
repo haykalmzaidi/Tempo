@@ -1,14 +1,15 @@
 package com.example.ui.goals
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -19,25 +20,26 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,12 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -62,7 +64,11 @@ import com.example.data.GoalEntity
 import com.example.data.GoalScheduleMode
 import com.example.util.DateTimeUtils
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class,
+)
 @Composable
 fun GoalEditorDialog(
     editing: GoalEntity?,
@@ -81,6 +87,7 @@ fun GoalEditorDialog(
 ) {
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val todayUtc = remember { DateTimeUtils.todayAsUtcMidnightMillis() }
     val defaultEndUtc = remember { todayUtc + 7L * 86_400_000L }
 
@@ -119,20 +126,44 @@ fun GoalEditorDialog(
     val needsClockWindow = mode == GoalScheduleMode.CLOCK_WINDOW ||
         mode == GoalScheduleMode.HYBRID
 
-    AlertDialog(
+    val scrollState = rememberScrollState()
+    val categorySuggestions = stringArrayResource(R.array.category_suggestions)
+    val scheduleModeHelp = stringResource(
+        when (mode) {
+            GoalScheduleMode.DATE_RANGE -> R.string.goal_mode_help_date_range
+            GoalScheduleMode.DEADLINE -> R.string.goal_mode_help_deadline
+            GoalScheduleMode.CLOCK_WINDOW -> R.string.goal_mode_help_clock_window
+            GoalScheduleMode.HYBRID -> R.string.goal_mode_help_hybrid
+        },
+    )
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding(),
+        ) {
             Text(
                 text = stringResource(if (editing == null) R.string.goals_new else R.string.goals_edit),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
-        },
-        text = {
+
+            if (scrollState.canScrollBackward) {
+                HorizontalDivider()
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .weight(1f, fill = false)
+                    .verticalScroll(scrollState)
+                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 OutlinedTextField(
                     value = name,
@@ -141,6 +172,7 @@ fun GoalEditorDialog(
                         validationError = null
                     },
                     label = { Text(stringResource(R.string.goal_field_name)) },
+                    shape = MaterialTheme.shapes.medium,
                     singleLine = true,
                     isError = validationError == errNameRequired,
                     modifier = Modifier
@@ -148,107 +180,105 @@ fun GoalEditorDialog(
                         .testTag("goal_name_input"),
                 )
 
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it },
-                    label = { Text(stringResource(R.string.goal_field_category)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("goal_category_input"),
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    stringArrayResource(R.array.category_suggestions).forEach { suggestion ->
-                        SuggestionChip(
-                            onClick = { category = suggestion },
-                            label = {
-                                Text(
-                                    text = suggestion,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                        )
-                    }
-                }
-
-                val modes = GoalScheduleMode.entries
-                val modeLabels = modes.map { option ->
-                    stringResource(
-                        when (option) {
-                            GoalScheduleMode.DATE_RANGE -> R.string.goal_mode_date_range
-                            GoalScheduleMode.DEADLINE -> R.string.goal_mode_deadline
-                            GoalScheduleMode.CLOCK_WINDOW -> R.string.goal_mode_clock_window
-                            GoalScheduleMode.HYBRID -> R.string.goal_mode_hybrid
-                        },
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = category,
+                        onValueChange = { category = it },
+                        label = { Text(stringResource(R.string.goal_field_category)) },
+                        shape = MaterialTheme.shapes.medium,
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("goal_category_input"),
                     )
-                }
-                val leadingShapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
-                val middleShapes = ButtonGroupDefaults.connectedMiddleButtonShapes()
-                val trailingShapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
-                ButtonGroup(
-                    overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
-                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    modes.forEachIndexed { index, option ->
-                        val label = modeLabels[index]
-                        val shapes = when (index) {
-                            0 -> leadingShapes
-                            modes.lastIndex -> trailingShapes
-                            else -> middleShapes
-                        }
-                        customItem(
-                            buttonGroupContent = {
-                                ToggleButton(
-                                    checked = mode == option,
-                                    onCheckedChange = {
-                                        if (mode != option) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            mode = option
-                                            validationError = null
-                                        }
-                                    },
-                                    shapes = shapes,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelMedium,
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        categorySuggestions.toList().chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowItems.forEach { suggestion ->
+                                    SuggestionChip(
+                                        onClick = { category = suggestion },
+                                        label = {
+                                            Text(
+                                                text = suggestion,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        shape = MaterialTheme.shapes.medium,
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
-                            },
-                            menuContent = { state ->
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        mode = option
-                                        validationError = null
-                                        state.dismiss()
-                                    },
-                                )
-                            },
-                        )
+                                if (rowItems.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.goal_schedule_mode_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GoalScheduleMode.entries.chunked(2).forEach { rowOptions ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowOptions.forEach { option ->
+                                    val label = stringResource(
+                                        when (option) {
+                                            GoalScheduleMode.DATE_RANGE -> R.string.goal_mode_date_range
+                                            GoalScheduleMode.DEADLINE -> R.string.goal_mode_deadline
+                                            GoalScheduleMode.CLOCK_WINDOW -> R.string.goal_mode_clock_window
+                                            GoalScheduleMode.HYBRID -> R.string.goal_mode_hybrid
+                                        },
+                                    )
+                                    FilterChip(
+                                        selected = mode == option,
+                                        onClick = {
+                                            if (mode != option) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                mode = option
+                                                validationError = null
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        shape = MaterialTheme.shapes.medium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (rowOptions.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                    Text(
+                        text = scheduleModeHelp,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 if (mode == GoalScheduleMode.HYBRID) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.goal_use_date_range),
@@ -269,10 +299,11 @@ fun GoalEditorDialog(
                 if (needsRangePicker) {
                     OutlinedButton(
                         onClick = { showRangePicker = true },
-                        shapes = ButtonDefaults.shapes(),
+                        shape = MaterialTheme.shapes.medium,
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("goal_pick_range_button"),
                     ) {
                         Icon(
@@ -297,10 +328,11 @@ fun GoalEditorDialog(
                 if (needsDeadlinePicker) {
                     OutlinedButton(
                         onClick = { showDeadlinePicker = true },
-                        shapes = ButtonDefaults.shapes(),
+                        shape = MaterialTheme.shapes.medium,
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .testTag("goal_pick_deadline_button"),
                     ) {
                         Icon(
@@ -330,10 +362,11 @@ fun GoalEditorDialog(
                         ) {
                             OutlinedButton(
                                 onClick = { showStartTimePicker = true },
-                                shapes = ButtonDefaults.shapes(),
+                                shape = MaterialTheme.shapes.medium,
                                 contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("goal_pick_start_time_button"),
                             ) {
                                 Icon(
@@ -351,10 +384,11 @@ fun GoalEditorDialog(
                             }
                             OutlinedButton(
                                 onClick = { showEndTimePicker = true },
-                                shapes = ButtonDefaults.shapes(),
+                                shape = MaterialTheme.shapes.medium,
                                 contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("goal_pick_end_time_button"),
                             ) {
                                 Icon(
@@ -378,10 +412,11 @@ fun GoalEditorDialog(
                         ) {
                             OutlinedButton(
                                 onClick = { showStartTimePicker = true },
-                                shapes = ButtonDefaults.shapes(),
+                                shape = MaterialTheme.shapes.medium,
                                 contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("goal_pick_start_time_button"),
                             ) {
                                 Icon(
@@ -399,10 +434,11 @@ fun GoalEditorDialog(
                             }
                             OutlinedButton(
                                 onClick = { showEndTimePicker = true },
-                                shapes = ButtonDefaults.shapes(),
+                                shape = MaterialTheme.shapes.medium,
                                 contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .testTag("goal_pick_end_time_button"),
                             ) {
                                 Icon(
@@ -430,32 +466,27 @@ fun GoalEditorDialog(
                 }
 
                 if (mode == GoalScheduleMode.HYBRID) {
-                    Text(
-                        text = stringResource(R.string.goal_repeat_days),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        DateTimeUtils.weekdayBits(context).forEach { (bit, label) ->
-                            val selected = DateTimeUtils.isBitSet(repeatDaysMask, bit)
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    repeatDaysMask = repeatDaysMask xor (1 shl bit)
-                                },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                },
-                            )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.goal_repeat_days),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            DateTimeUtils.weekdayBits(context).forEach { (bit, label) ->
+                                val selected = DateTimeUtils.isBitSet(repeatDaysMask, bit)
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        repeatDaysMask = repeatDaysMask xor (1 shl bit)
+                                    },
+                                    label = { Text(text = label, maxLines = 1) },
+                                )
+                            }
                         }
                     }
                 }
@@ -464,6 +495,7 @@ fun GoalEditorDialog(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text(stringResource(R.string.goal_field_notes)) },
+                    shape = MaterialTheme.shapes.medium,
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier
@@ -479,55 +511,67 @@ fun GoalEditorDialog(
                     )
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmedName = name.trim()
-                    if (trimmedName.isEmpty()) {
-                        validationError = errNameRequired
-                        return@Button
-                    }
-                    if ((mode == GoalScheduleMode.DATE_RANGE || (mode == GoalScheduleMode.HYBRID && useDateRangeInHybrid)) &&
-                        endDateUtc < startDateUtc
-                    ) {
-                        validationError = errDatesRequired
-                        return@Button
-                    }
-                    if ((mode == GoalScheduleMode.CLOCK_WINDOW || mode == GoalScheduleMode.HYBRID) &&
-                        startMinute == endMinute
-                    ) {
-                        validationError = errSameTime
-                        return@Button
-                    }
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSave(
-                        trimmedName,
-                        category,
-                        notes,
-                        mode,
-                        if (needsRangePicker) startDateUtc else null,
-                        if (needsRangePicker || needsDeadlinePicker) endDateUtc else null,
-                        if (needsClockWindow) startMinute else null,
-                        if (needsClockWindow) endMinute else null,
-                        if (mode == GoalScheduleMode.HYBRID) repeatDaysMask else 0,
-                    )
-                },
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.testTag("goal_save_button"),
-            ) {
-                Text(stringResource(R.string.action_save))
+
+            if (scrollState.canScrollForward) {
+                HorizontalDivider()
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                shapes = ButtonDefaults.shapes(),
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.action_cancel))
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                Button(
+                    onClick = {
+                        val trimmedName = name.trim()
+                        if (trimmedName.isEmpty()) {
+                            validationError = errNameRequired
+                            return@Button
+                        }
+                        if ((mode == GoalScheduleMode.DATE_RANGE || (mode == GoalScheduleMode.HYBRID && useDateRangeInHybrid)) &&
+                            endDateUtc < startDateUtc
+                        ) {
+                            validationError = errDatesRequired
+                            return@Button
+                        }
+                        if ((mode == GoalScheduleMode.CLOCK_WINDOW || mode == GoalScheduleMode.HYBRID) &&
+                            startMinute == endMinute
+                        ) {
+                            validationError = errSameTime
+                            return@Button
+                        }
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSave(
+                            trimmedName,
+                            category,
+                            notes,
+                            mode,
+                            if (needsRangePicker) startDateUtc else null,
+                            if (needsRangePicker || needsDeadlinePicker) endDateUtc else null,
+                            if (needsClockWindow) startMinute else null,
+                            if (needsClockWindow) endMinute else null,
+                            if (mode == GoalScheduleMode.HYBRID) repeatDaysMask else 0,
+                        )
+                    },
+                    enabled = name.isNotBlank(),
+                    contentPadding = ButtonDefaults.ContentPadding,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("goal_save_button"),
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
             }
-        },
-    )
+        }
+    }
 
     if (showRangePicker) {
         val rangeState = rememberDateRangePickerState(

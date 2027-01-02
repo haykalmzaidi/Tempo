@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ splash icon: transparent 288x288dp canvas with artwork centered
+  strictly inside the 192dp circular safe zone (radius 96dp around 144,144).
+  Zero baked square background.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <path
+        android:fillColor="#ADC6FF"
+        android:pathData="M144,86A58,58 0 1,0 200.9,154.7A45.7,45.7 0 1,1 144,86Z" />
+    <path
+        android:fillColor="#83D5CF"
+        android:pathData="M187.5,115A10,10 0 1,0 187.5,135A10,10 0 1,0 187.5,115Z" />
+    <path
+        android:strokeColor="#83D5CF"
+        android:strokeWidth="8.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M144,95A49,49 0 0,1 188.6,112.8" />
+</vector>

@@ -21,7 +21,9 @@ import com.example.ui.TempoApp
 import com.example.ui.TempoTab
 import com.example.ui.theme.TempoTheme
 import com.example.widget.TempoWidget
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.example.security.AppSecurityPreferences
+import com.example.security.AppThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -30,6 +32,8 @@ class MainActivity : FragmentActivity() {
     private val biometricLockEnabled = androidx.compose.runtime.mutableStateOf(false)
     private val biometricUnlocked = androidx.compose.runtime.mutableStateOf(true)
     private val biometricAvailable = androidx.compose.runtime.mutableStateOf(false)
+    private val themeMode = androidx.compose.runtime.mutableStateOf(AppThemeMode.SYSTEM)
+    private val dynamicColorEnabled = androidx.compose.runtime.mutableStateOf(true)
     private lateinit var securityPreferences: AppSecurityPreferences
     private lateinit var biometricPrompt: BiometricPrompt
     private var authenticationPromptShowing = false
@@ -43,6 +47,8 @@ class MainActivity : FragmentActivity() {
         securityPreferences = AppSecurityPreferences(this)
         biometricLockEnabled.value = securityPreferences.biometricLockEnabled
         biometricUnlocked.value = !biometricLockEnabled.value
+        themeMode.value = securityPreferences.themeMode
+        dynamicColorEnabled.value = securityPreferences.dynamicColorEnabled
         refreshBiometricAvailability()
         biometricPrompt = BiometricPrompt(
             this,
@@ -73,10 +79,22 @@ class MainActivity : FragmentActivity() {
                     mediaSessionReader = container.mediaSessionReader,
                 ),
             )
-            TempoTheme {
+            val darkTheme = when (themeMode.value) {
+                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
+            }
+            TempoTheme(
+                darkTheme = darkTheme,
+                dynamicColor = dynamicColorEnabled.value,
+            ) {
                 TempoApp(
                     viewModel = viewModel,
                     initialTab = shortcutTab.value,
+                    themeMode = themeMode.value,
+                    dynamicColorEnabled = dynamicColorEnabled.value,
+                    onThemeModeChange = ::setThemeMode,
+                    onDynamicColorChange = ::setDynamicColorEnabled,
                     biometricLockEnabled = biometricLockEnabled.value,
                     biometricUnlocked = biometricUnlocked.value,
                     biometricAvailable = biometricAvailable.value,
@@ -116,6 +134,16 @@ class MainActivity : FragmentActivity() {
         biometricAvailable.value =
             BiometricManager.from(this).canAuthenticate(authenticatorTypes()) ==
                 BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun setThemeMode(mode: AppThemeMode) {
+        securityPreferences.themeMode = mode
+        themeMode.value = mode
+    }
+
+    private fun setDynamicColorEnabled(enabled: Boolean) {
+        securityPreferences.dynamicColorEnabled = enabled
+        dynamicColorEnabled.value = enabled
     }
 
     private fun setBiometricLockEnabled(enabled: Boolean) {

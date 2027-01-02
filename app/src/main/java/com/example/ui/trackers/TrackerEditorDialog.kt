@@ -1,32 +1,44 @@
 package com.example.ui.trackers
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,11 +47,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -47,8 +60,13 @@ import com.example.data.GoalEntity
 import com.example.data.TrackerDisplayFormat
 import com.example.data.TrackerEntity
 import com.example.media.normalizeMediaLink
+import com.example.util.TrackerDurationFormatter
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalLayoutApi::class,
+)
 @Composable
 fun TrackerEditorDialog(
     editing: TrackerEntity?,
@@ -66,6 +84,8 @@ fun TrackerEditorDialog(
     ) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     var name by remember(editing) { mutableStateOf(editing?.name.orEmpty()) }
     var category by remember(editing) { mutableStateOf(editing?.category.orEmpty()) }
     var notes by remember(editing) { mutableStateOf(editing?.notes.orEmpty()) }
@@ -92,20 +112,40 @@ fun TrackerEditorDialog(
     val errMediaLink = stringResource(R.string.media_link_invalid)
     val errTarget = stringResource(R.string.tracker_error_invalid_target)
 
-    AlertDialog(
+    val context = LocalContext.current
+    val scrollState = rememberScrollState()
+    val categorySuggestions = stringArrayResource(R.array.category_suggestions)
+    val formatPreview = remember(context, format) {
+        TrackerDurationFormatter.format(context, 5_100_000L, format)
+    }
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding(),
+        ) {
             Text(
                 text = stringResource(if (editing == null) R.string.trackers_new else R.string.trackers_edit),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
-        },
-        text = {
+
+            if (scrollState.canScrollBackward) {
+                HorizontalDivider()
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .weight(1f, fill = false)
+                    .verticalScroll(scrollState)
+                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 OutlinedTextField(
                     value = name,
@@ -114,6 +154,7 @@ fun TrackerEditorDialog(
                         error = null
                     },
                     label = { Text(stringResource(R.string.tracker_field_name)) },
+                    shape = MaterialTheme.shapes.medium,
                     singleLine = true,
                     isError = error == errNameRequired,
                     modifier = Modifier
@@ -121,47 +162,73 @@ fun TrackerEditorDialog(
                         .testTag("tracker_name_input"),
                 )
 
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it },
-                    label = { Text(stringResource(R.string.tracker_field_category)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tracker_category_input"),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = category,
+                        onValueChange = { category = it },
+                        label = { Text(stringResource(R.string.tracker_field_category)) },
+                        shape = MaterialTheme.shapes.medium,
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tracker_category_input"),
+                    )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    stringArrayResource(R.array.category_suggestions).forEach { suggestion ->
-                        SuggestionChip(
-                            onClick = { category = suggestion },
-                            label = {
-                                Text(
-                                    text = suggestion,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        categorySuggestions.toList().chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowItems.forEach { suggestion ->
+                                    SuggestionChip(
+                                        onClick = { category = suggestion },
+                                        label = {
+                                            Text(
+                                                text = suggestion,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        shape = MaterialTheme.shapes.medium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (rowItems.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
                 }
 
-                Column {
-                    Button(
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
                         onClick = { goalMenuExpanded = true },
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp),
                     ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Flag,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                         Text(
                             text = goals.firstOrNull { it.id == linkedGoalId }?.name
                                 ?: stringResource(R.string.tracker_link_goal),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Icon(
+                            imageVector = Icons.Outlined.ArrowDropDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
                         )
                     }
                     DropdownMenuPopup(
@@ -204,12 +271,11 @@ fun TrackerEditorDialog(
                         }
                     },
                     label = { Text(stringResource(R.string.tracker_target_minutes)) },
+                    shape = MaterialTheme.shapes.medium,
                     supportingText = {
                         Text(stringResource(R.string.tracker_target_supporting))
                     },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     isError = error == errTarget,
                     modifier = Modifier
@@ -217,74 +283,63 @@ fun TrackerEditorDialog(
                         .testTag("tracker_target_minutes_input"),
                 )
 
-                val formats = TrackerDisplayFormat.entries
-                val formatLabels = formats.map { option ->
-                    stringResource(
-                        when (option) {
-                            TrackerDisplayFormat.HMS -> R.string.tracker_format_hms
-                            TrackerDisplayFormat.DAYS -> R.string.tracker_format_days
-                            TrackerDisplayFormat.YEARS -> R.string.tracker_format_years
-                            TrackerDisplayFormat.HYBRID -> R.string.tracker_format_hybrid
-                        },
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.tracker_display_format_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-                val leadingShapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
-                val middleShapes = ButtonGroupDefaults.connectedMiddleButtonShapes()
-                val trailingShapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
-                ButtonGroup(
-                    overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
-                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    formats.forEachIndexed { index, option ->
-                        val label = formatLabels[index]
-                        val shapes = when (index) {
-                            0 -> leadingShapes
-                            formats.lastIndex -> trailingShapes
-                            else -> middleShapes
-                        }
-                        customItem(
-                            buttonGroupContent = {
-                                ToggleButton(
-                                    checked = format == option,
-                                    onCheckedChange = {
-                                        if (format != option) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            format = option
-                                        }
-                                    },
-                                    shapes = shapes,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelMedium,
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TrackerDisplayFormat.entries.chunked(2).forEach { rowOptions ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowOptions.forEach { option ->
+                                    val label = stringResource(
+                                        when (option) {
+                                            TrackerDisplayFormat.HMS -> R.string.tracker_format_hms
+                                            TrackerDisplayFormat.DAYS -> R.string.tracker_format_days
+                                            TrackerDisplayFormat.YEARS -> R.string.tracker_format_years
+                                            TrackerDisplayFormat.HYBRID -> R.string.tracker_format_hybrid
+                                        },
+                                    )
+                                    FilterChip(
+                                        selected = format == option,
+                                        onClick = {
+                                            if (format != option) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                format = option
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        shape = MaterialTheme.shapes.medium,
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
-                            },
-                            menuContent = { state ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        format = option
-                                        state.dismiss()
-                                    },
-                                )
-                            },
-                        )
+                                if (rowOptions.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
                     }
+                    Text(
+                        text = stringResource(R.string.tracker_format_preview, formatPreview),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 if (editing == null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -307,6 +362,7 @@ fun TrackerEditorDialog(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text(stringResource(R.string.tracker_field_notes)) },
+                    shape = MaterialTheme.shapes.medium,
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier
@@ -318,6 +374,7 @@ fun TrackerEditorDialog(
                     value = mediaLink,
                     onValueChange = { mediaLink = it },
                     label = { Text(stringResource(R.string.media_link_label)) },
+                    shape = MaterialTheme.shapes.medium,
                     singleLine = true,
                     isError = mediaLink.isNotBlank() && normalizeMediaLink(mediaLink) == null,
                     supportingText = {
@@ -336,53 +393,65 @@ fun TrackerEditorDialog(
                     )
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmed = name.trim()
-                    if (trimmed.isEmpty()) {
-                        error = errNameRequired
-                        return@Button
-                    }
-                    val normalizedMediaLink = normalizeMediaLink(mediaLink)
-                    if (normalizedMediaLink == null) {
-                        error = errMediaLink
-                        return@Button
-                    }
-                    val targetMinutesValue = targetMinutes.toLongOrNull()
-                    if (targetMinutes.isNotBlank() &&
-                        (targetMinutesValue == null || targetMinutesValue <= 0L ||
-                            targetMinutesValue > Long.MAX_VALUE / 60_000L)
-                    ) {
-                        error = errTarget
-                        return@Button
-                    }
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSave(
-                        trimmed,
-                        category,
-                        notes,
-                        format,
-                        normalizedMediaLink,
-                        linkedGoalId,
-                        targetMinutesValue?.times(60_000L),
-                        startImmediately,
-                    )
-                },
-                shapes = ButtonDefaults.shapes(),
-                modifier = Modifier.testTag("tracker_save_button"),
-            ) {
-                Text(stringResource(R.string.action_save))
+
+            if (scrollState.canScrollForward) {
+                HorizontalDivider()
             }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                shapes = ButtonDefaults.shapes(),
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(stringResource(R.string.action_cancel))
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                Button(
+                    onClick = {
+                        val trimmed = name.trim()
+                        if (trimmed.isEmpty()) {
+                            error = errNameRequired
+                            return@Button
+                        }
+                        val normalizedMediaLink = normalizeMediaLink(mediaLink)
+                        if (normalizedMediaLink == null) {
+                            error = errMediaLink
+                            return@Button
+                        }
+                        val targetMinutesValue = targetMinutes.toLongOrNull()
+                        if (targetMinutes.isNotBlank() &&
+                            (targetMinutesValue == null || targetMinutesValue <= 0L ||
+                                targetMinutesValue > Long.MAX_VALUE / 60_000L)
+                        ) {
+                            error = errTarget
+                            return@Button
+                        }
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSave(
+                            trimmed,
+                            category,
+                            notes,
+                            format,
+                            normalizedMediaLink,
+                            linkedGoalId,
+                            targetMinutesValue?.times(60_000L),
+                            startImmediately,
+                        )
+                    },
+                    enabled = name.isNotBlank(),
+                    contentPadding = ButtonDefaults.ContentPadding,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("tracker_save_button"),
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
             }
-        },
-    )
+        }
+    }
 }

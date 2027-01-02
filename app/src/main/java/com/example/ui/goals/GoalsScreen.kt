@@ -25,13 +25,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -43,11 +43,12 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,11 +97,11 @@ fun GoalsScreen(
     onTogglePause: (GoalEntity) -> Unit,
     onCompleteGoal: (GoalEntity, String) -> Unit,
     onDeleteGoal: (GoalEntity, String) -> Unit,
+    isLoaded: Boolean = true,
 ) {
     var editingGoal by remember { mutableStateOf<GoalEntity?>(null) }
     var deletingGoal by remember { mutableStateOf<GoalEntity?>(null) }
 
-    val msgCreated = stringResource(R.string.goal_created_snackbar)
     val msgUpdated = stringResource(R.string.goal_updated_snackbar)
     val msgCompleted = stringResource(R.string.goal_completed_snackbar)
     val msgDeleted = stringResource(R.string.goal_deleted_snackbar)
@@ -114,13 +115,21 @@ fun GoalsScreen(
 
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
+    val viewState = when {
+        !isLoaded -> 0
+        goals.isEmpty() -> 1
+        else -> 2
+    }
+
     AnimatedContent(
-        targetState = goals.isEmpty(),
+        targetState = viewState,
         transitionSpec = { fadeIn(effectsSpec) togetherWith fadeOut(effectsSpec) },
         label = "goals_empty_toggle",
         modifier = Modifier.fillMaxSize(),
-    ) { isEmpty ->
-        if (isEmpty) {
+    ) { state ->
+        if (state == 0) {
+            Box(modifier = Modifier.fillMaxSize())
+        } else if (state == 1) {
             EmptyGoalsState(modifier = Modifier.fillMaxSize())
         } else {
             Column(
@@ -223,7 +232,7 @@ fun GoalsScreen(
                     startMin,
                     endMin,
                     repeatMask,
-                    if (editingGoal == null) msgCreated else msgUpdated,
+                    if (editingGoal == null) "" else msgUpdated,
                 )
                 editingGoal = null
                 onDismissCreateDialog()
@@ -308,11 +317,6 @@ private fun GoalSegmentedItem(
         GoalScheduleMode.CLOCK_WINDOW -> stringResource(R.string.goal_mode_label_clock_window)
         GoalScheduleMode.HYBRID -> stringResource(R.string.goal_mode_label_hybrid)
     }
-    val overline = if (goal.category.isNotBlank()) {
-        stringResource(R.string.goal_meta_format, modeLabel, goal.category)
-    } else {
-        modeLabel
-    }
     val progressPercent = (snapshot.progress * 100f).toInt()
 
     val itemColors = ListItemDefaults.segmentedColors(
@@ -347,7 +351,7 @@ private fun GoalSegmentedItem(
                 Icon(
                     imageVector = when (status) {
                         GoalStatus.COMPLETED -> Icons.Filled.CheckCircle
-                        else -> Icons.Outlined.CheckCircle
+                        else -> Icons.Outlined.RadioButtonUnchecked
                     },
                     contentDescription = stringResource(
                         if (status == GoalStatus.COMPLETED) R.string.goal_reopen else R.string.action_complete,
@@ -360,11 +364,31 @@ private fun GoalSegmentedItem(
             }
         },
         overlineContent = {
-            Text(
-                text = overline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = modeLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (goal.category.isNotBlank()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = goal.category,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
         },
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -374,7 +398,7 @@ private fun GoalSegmentedItem(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                LinearWavyProgressIndicator(
+                LinearProgressIndicator(
                     progress = { snapshot.progress },
                     modifier = Modifier.fillMaxWidth(),
                     color = when {
@@ -383,6 +407,7 @@ private fun GoalSegmentedItem(
                         else -> MaterialTheme.colorScheme.primary
                     },
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    drawStopIndicator = {},
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -402,7 +427,7 @@ private fun GoalSegmentedItem(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = stringResource(R.string.value_percent_format, progressPercent),
+                        text = stringResource(R.string.value_percent_elapsed_format, progressPercent),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

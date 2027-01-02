@@ -8,6 +8,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,14 +36,13 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -53,7 +54,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +103,7 @@ fun TrackersScreen(
     onResetTracker: (TrackerEntity, String) -> Unit,
     onLogMilestone: (TrackerEntity, String, String) -> Unit,
     onDeleteTracker: (TrackerEntity, String) -> Unit,
+    isLoaded: Boolean = true,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -118,13 +119,21 @@ fun TrackersScreen(
 
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
+    val viewState = when {
+        !isLoaded -> 0
+        trackers.isEmpty() -> 1
+        else -> 2
+    }
+
     AnimatedContent(
-        targetState = trackers.isEmpty(),
+        targetState = viewState,
         transitionSpec = { fadeIn(effectsSpec) togetherWith fadeOut(effectsSpec) },
         label = "trackers_empty_toggle",
         modifier = Modifier.fillMaxSize(),
-    ) { isEmpty ->
-        if (isEmpty) {
+    ) { state ->
+        if (state == 0) {
+            Box(modifier = Modifier.fillMaxSize())
+        } else if (state == 1) {
             EmptyTrackersState(modifier = Modifier.fillMaxSize())
         } else {
             Column(
@@ -178,7 +187,7 @@ fun TrackersScreen(
                     linkedGoalId,
                     targetDurationMillis,
                     startImmediately,
-                    msgSaved,
+                    if (editingTracker == null) "" else msgSaved,
                 )
                 editingTracker = null
                 onDismissCreateDialog()
@@ -304,7 +313,7 @@ fun TrackersScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TrackerHeroModule(
     tracker: TrackerEntity,
@@ -330,7 +339,6 @@ private fun TrackerHeroModule(
     val linkedGoal = goals.firstOrNull { it.id == tracker.linkedGoalId }
 
     val containerShape = ListItemDefaults.segmentedShapes(index = 0, count = 1).shape
-    val mediumHeight = ButtonDefaults.MediumContainerHeight
 
     Surface(
         shape = containerShape,
@@ -499,67 +507,45 @@ private fun TrackerHeroModule(
                 )
             }
 
-            // Connected Expressive ButtonGroup for format selection
-            val formats = TrackerDisplayFormat.entries
-            val formatLabels = formats.map { option ->
-                stringResource(
-                    when (option) {
-                        TrackerDisplayFormat.HMS -> R.string.tracker_format_hms
-                        TrackerDisplayFormat.DAYS -> R.string.tracker_format_days
-                        TrackerDisplayFormat.YEARS -> R.string.tracker_format_years
-                        TrackerDisplayFormat.HYBRID -> R.string.tracker_format_hybrid
-                    },
-                )
-            }
-            val leadingShapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
-            val middleShapes = ButtonGroupDefaults.connectedMiddleButtonShapes()
-            val trailingShapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
-            ButtonGroup(
-                overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                formats.forEachIndexed { index, option ->
-                    val label = formatLabels[index]
-                    val shapes = when (index) {
-                        0 -> leadingShapes
-                        formats.lastIndex -> trailingShapes
-                        else -> middleShapes
-                    }
-                    customItem(
-                        buttonGroupContent = {
-                            ToggleButton(
-                                checked = format == option,
-                                onCheckedChange = {
+            // Symmetrical 2x2 FilterChip grid so format labels never truncate or orphan
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TrackerDisplayFormat.entries.chunked(2).forEach { rowOptions ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowOptions.forEach { option ->
+                            val label = stringResource(
+                                when (option) {
+                                    TrackerDisplayFormat.HMS -> R.string.tracker_format_hms
+                                    TrackerDisplayFormat.DAYS -> R.string.tracker_format_days
+                                    TrackerDisplayFormat.YEARS -> R.string.tracker_format_years
+                                    TrackerDisplayFormat.HYBRID -> R.string.tracker_format_hybrid
+                                },
+                            )
+                            FilterChip(
+                                selected = format == option,
+                                onClick = {
                                     if (format != option) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onFormatSelected(option)
                                     }
                                 },
-                                shapes = shapes,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
-                            ) {
-                                Text(
-                                    text = label,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
-                        },
-                        menuContent = { state ->
-                            DropdownMenuItem(
-                                text = { Text(label) },
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onFormatSelected(option)
-                                    state.dismiss()
+                                label = {
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 },
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.weight(1f),
                             )
-                        },
-                    )
+                        }
+                        if (rowOptions.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
 
@@ -599,7 +585,7 @@ private fun TrackerHeroModule(
                 }
             }
 
-            // Dominant Expressive Play/Pause pill + compact tonal icon actions
+            // Standard M3 Play/Pause pill + compact tonal icon actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -610,19 +596,18 @@ private fun TrackerHeroModule(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onToggleRunning()
                     },
-                    shapes = ButtonDefaults.shapesFor(mediumHeight),
-                    contentPadding = ButtonDefaults.contentPaddingFor(mediumHeight, hasStartIcon = true),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = mediumHeight)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("toggle_tracker_${tracker.id}"),
                 ) {
                     Icon(
                         imageVector = if (tracker.isRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = null,
-                        modifier = Modifier.size(ButtonDefaults.iconSizeFor(mediumHeight)),
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
                     )
-                    Spacer(Modifier.size(ButtonDefaults.iconSpacingFor(mediumHeight)))
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                     Text(
                         text = stringResource(
                             when {
@@ -642,9 +627,7 @@ private fun TrackerHeroModule(
                         onMilestone()
                     },
                     shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier
-                        .size(mediumHeight)
-                        .testTag("milestone_tracker_${tracker.id}"),
+                    modifier = Modifier.testTag("milestone_tracker_${tracker.id}"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.BookmarkAdd,
@@ -658,9 +641,7 @@ private fun TrackerHeroModule(
                         onReset()
                     },
                     shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier
-                        .size(mediumHeight)
-                        .testTag("reset_tracker_${tracker.id}"),
+                    modifier = Modifier.testTag("reset_tracker_${tracker.id}"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,

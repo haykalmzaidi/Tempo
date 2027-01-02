@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -185,14 +186,26 @@ class MainViewModel(
     private var previousMediaSampleElapsed = SystemClock.elapsedRealtime()
     private var lastMediaPersistElapsed = previousMediaSampleElapsed
 
+    private val _goalsLoaded = MutableStateFlow(false)
+    val goalsLoaded: StateFlow<Boolean> = _goalsLoaded.asStateFlow()
+    private val _trackersLoaded = MutableStateFlow(false)
+    val trackersLoaded: StateFlow<Boolean> = _trackersLoaded.asStateFlow()
+    private val _sleepLoaded = MutableStateFlow(false)
+    val sleepLoaded: StateFlow<Boolean> = _sleepLoaded.asStateFlow()
+    private val _recordsLoaded = MutableStateFlow(false)
+    val recordsLoaded: StateFlow<Boolean> = _recordsLoaded.asStateFlow()
+
     val goals: StateFlow<List<GoalEntity>> = repository.goals
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .onEach { _goalsLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val trackers: StateFlow<List<TrackerEntity>> = repository.trackers
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .onEach { _trackersLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val sleepSessions: StateFlow<List<SleepSessionEntity>> = repository.sleepSessions
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .onEach { _sleepLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val liveSleepState: StateFlow<LiveSleepState> = sleepController.state
 
@@ -217,7 +230,8 @@ class MainViewModel(
             RecordScope.LAST_30_DAYS -> now - 30L * 24L * 60L * 60L * 1000L
         }
         records.filter { it.timestampMillis >= cutoff }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.onEach { _recordsLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val recordsSummary: StateFlow<RecordsSummary> = combine(
         repository.goals,
@@ -350,7 +364,7 @@ class MainViewModel(
                     repeatDaysMask = repeatDaysMask,
                 )
             }
-            _snackbarMessages.tryEmit(feedback)
+            if (feedback.isNotBlank()) _snackbarMessages.tryEmit(feedback)
         }
     }
 
@@ -411,7 +425,7 @@ class MainViewModel(
                     targetDurationMillis = targetDurationMillis,
                 )
             }
-            _snackbarMessages.tryEmit(feedback)
+            if (feedback.isNotBlank()) _snackbarMessages.tryEmit(feedback)
         }
     }
 

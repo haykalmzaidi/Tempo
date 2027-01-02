@@ -58,7 +58,6 @@ fun RecordDetailSheet(
     val context = LocalContext.current
     var noteDraft by remember(item.key) { mutableStateOf(item.note) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val mediumHeight = ButtonDefaults.MediumContainerHeight
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -197,20 +196,19 @@ fun RecordDetailSheet(
             ) {
                 OutlinedButton(
                     onClick = { confirmDelete = true },
-                    shapes = ButtonDefaults.shapesFor(mediumHeight),
-                    contentPadding = ButtonDefaults.contentPaddingFor(mediumHeight, hasStartIcon = true),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = mediumHeight)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("delete_record_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Delete,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(ButtonDefaults.iconSizeFor(mediumHeight)),
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
                     )
-                    Spacer(Modifier.size(ButtonDefaults.iconSpacingFor(mediumHeight)))
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                     Text(
                         text = stringResource(R.string.action_delete),
                         color = MaterialTheme.colorScheme.error,
@@ -220,11 +218,10 @@ fun RecordDetailSheet(
                 }
                 Button(
                     onClick = { onSaveNote(item, noteDraft) },
-                    shapes = ButtonDefaults.shapesFor(mediumHeight),
-                    contentPadding = ButtonDefaults.contentPaddingFor(mediumHeight, hasStartIcon = false),
+                    contentPadding = ButtonDefaults.ContentPadding,
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = mediumHeight)
+                        .defaultMinSize(minHeight = 48.dp)
                         .testTag("save_record_note_button"),
                 ) {
                     Text(

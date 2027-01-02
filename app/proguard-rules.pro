@@ -1,21 +1,16 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep source file and line numbers for readable release crash traces (no method names leaked).
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Room entities/DAOs are kept by Room's consumer rules, plus guard AppDatabase constructor.
+-keep class com.example.data.TempoDatabase { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep Glance widget classes instantiated by RemoteViews / WorkManager.
+-keep class com.example.widget.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep notification listener and foreground service entry points.
+-keep class com.example.sleep.SleepTrackingService { *; }
+-keep class com.example.media.MediaNotificationListenerService { *; }
+
+# Ignore harmless missing-class warnings for optional compile-only platform stubs.
+-dontwarn java.lang.invoke.**

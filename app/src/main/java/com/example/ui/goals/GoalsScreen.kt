@@ -371,7 +371,7 @@ private fun GoalSegmentedItem(
                 Text(
                     text = snapshot.scheduleSummary,
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 LinearWavyProgressIndicator(
@@ -397,7 +397,7 @@ private fun GoalSegmentedItem(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )

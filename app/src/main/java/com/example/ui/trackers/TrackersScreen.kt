@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -359,7 +360,7 @@ private fun TrackerHeroModule(
                         text = tracker.name,
                         style = MaterialTheme.typography.titleMediumEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     val statusLabel = stringResource(
@@ -493,7 +494,7 @@ private fun TrackerHeroModule(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -536,7 +537,9 @@ private fun TrackerHeroModule(
                                     }
                                 },
                                 shapes = shapes,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = 48.dp),
                             ) {
                                 Text(
                                     text = label,
@@ -611,7 +614,7 @@ private fun TrackerHeroModule(
                     contentPadding = ButtonDefaults.contentPaddingFor(mediumHeight, hasStartIcon = true),
                     modifier = Modifier
                         .weight(1f)
-                        .height(mediumHeight)
+                        .defaultMinSize(minHeight = mediumHeight)
                         .testTag("toggle_tracker_${tracker.id}"),
                 ) {
                     Icon(

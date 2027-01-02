@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -199,7 +201,7 @@ fun RecordDetailSheet(
                     contentPadding = ButtonDefaults.contentPaddingFor(mediumHeight, hasStartIcon = true),
                     modifier = Modifier
                         .weight(1f)
-                        .height(mediumHeight)
+                        .defaultMinSize(minHeight = mediumHeight)
                         .testTag("delete_record_button"),
                 ) {
                     Icon(
@@ -222,7 +224,7 @@ fun RecordDetailSheet(
                     contentPadding = ButtonDefaults.contentPaddingFor(mediumHeight, hasStartIcon = false),
                     modifier = Modifier
                         .weight(1f)
-                        .height(mediumHeight)
+                        .defaultMinSize(minHeight = mediumHeight)
                         .testTag("save_record_note_button"),
                 ) {
                     Text(
@@ -292,6 +294,8 @@ private fun DetailRow(
                 MaterialTheme.typography.bodyMedium
             },
             color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
         )
     }
 }

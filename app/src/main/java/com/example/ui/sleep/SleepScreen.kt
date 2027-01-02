@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -78,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -356,37 +358,75 @@ fun SleepScreen(
                                 .fillMaxWidth()
                                 .padding(bottom = 12.dp),
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.sleep_interrupted_title),
-                                        style = MaterialTheme.typography.titleSmallEmphasized,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.sleep_interrupted_started_at,
-                                            DateTimeUtils.formatLocalDateTime(context, orphan.trackingStartMillis),
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    )
-                                }
-                                FilledTonalButton(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onFinalizeInterrupted(orphan, msgSaved)
-                                    },
-                                    shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier.testTag("finalize_interrupted_sleep_button"),
+                            val largeFont = LocalDensity.current.fontScale >= 1.3f
+                            if (largeFont) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Text(stringResource(R.string.sleep_finalize))
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.sleep_interrupted_title),
+                                            style = MaterialTheme.typography.titleSmallEmphasized,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.sleep_interrupted_started_at,
+                                                DateTimeUtils.formatLocalDateTime(context, orphan.trackingStartMillis),
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onFinalizeInterrupted(orphan, msgSaved)
+                                        },
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier
+                                            .align(Alignment.End)
+                                            .testTag("finalize_interrupted_sleep_button"),
+                                    ) {
+                                        Text(stringResource(R.string.sleep_finalize))
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.sleep_interrupted_title),
+                                            style = MaterialTheme.typography.titleSmallEmphasized,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.sleep_interrupted_started_at,
+                                                DateTimeUtils.formatLocalDateTime(context, orphan.trackingStartMillis),
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onFinalizeInterrupted(orphan, msgSaved)
+                                        },
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.testTag("finalize_interrupted_sleep_button"),
+                                    ) {
+                                        Text(stringResource(R.string.sleep_finalize))
+                                    }
                                 }
                             }
                         }
@@ -476,16 +516,6 @@ fun SleepScreen(
                                         ),
                                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.sleep_tracking_started_value,
-                                            DateTimeUtils.formatLocalTimeWithSeconds(context, liveState.trackingStartMillis),
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -530,7 +560,7 @@ fun SleepScreen(
                             contentPadding = ButtonDefaults.contentPaddingFor(largeHeight, hasStartIcon = true),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(largeHeight)
+                                .defaultMinSize(minHeight = largeHeight)
                                 .testTag(if (liveState.isTracking) "stop_sleep_button" else "start_sleep_button"),
                         ) {
                             Icon(
@@ -594,31 +624,35 @@ fun SleepScreen(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     },
+                    supportingContent = {
+                        Text(
+                            text = stringResource(
+                                when {
+                                    !mediaAutoPauseEnabled -> R.string.media_status_off
+                                    mediaAccessGranted -> R.string.media_status_ready
+                                    else -> R.string.media_status_needs_access
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (mediaAutoPauseEnabled && !mediaAccessGranted) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = stringResource(
-                                    when {
-                                        !mediaAutoPauseEnabled -> R.string.media_status_off
-                                        mediaAccessGranted -> R.string.media_status_ready
-                                        else -> R.string.media_status_needs_access
-                                    },
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Switch(
-                                checked = mediaAutoPauseEnabled,
-                                onCheckedChange = ::requestMediaAutoPause,
-                            )
-                        }
+                        Switch(
+                            checked = mediaAutoPauseEnabled,
+                            onCheckedChange = ::requestMediaAutoPause,
+                        )
                     },
                 ) {
                     Text(
                         text = stringResource(R.string.media_auto_pause_title),
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -757,7 +791,7 @@ fun SleepScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -814,7 +848,7 @@ fun SleepScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -989,7 +1023,7 @@ private fun SensorSegmentedRow(
     ) {
         Text(
             text = row.label,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

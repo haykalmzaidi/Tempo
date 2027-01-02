@@ -15,12 +15,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bedtime
@@ -42,8 +45,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumExtendedFloatingActionButton
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.PermanentDrawerSheet
+import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.ShortNavigationBar
@@ -176,50 +182,21 @@ fun TempoApp(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
+        val useDrawer = maxWidth >= 840.dp
+        val useRail = maxWidth >= 600.dp && !useDrawer
+        val hasSideNav = useDrawer || useRail
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (useRail) {
-                NavigationRail(
-                    modifier = Modifier.fillMaxHeight(),
-                ) {
-                    TempoTab.entries.forEach { tab ->
-                        val selected = tab == currentTab
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = {
-                                if (!selected) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    currentTab = tab
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = null,
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(tab.labelRes),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            alwaysShowLabel = true,
-                            modifier = Modifier.testTag(tab.testTag),
-                        )
-                    }
-                }
-            }
-
+        val mainScaffold: @Composable (Modifier) -> Unit = { scaffoldModifier ->
             Scaffold(
-                modifier = Modifier
-                    .weight(1f)
+                modifier = scaffoldModifier
                     .fillMaxHeight()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 containerColor = MaterialTheme.colorScheme.surface,
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = if (hasSideNav) {
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
+                } else {
+                    WindowInsets.safeDrawing
+                },
                 topBar = {
                     MediumFlexibleTopAppBar(
                         title = {
@@ -292,7 +269,7 @@ fun TempoApp(
                                 Text(
                                     text = stringResource(if (isGoals) R.string.goals_new else R.string.trackers_new),
                                     maxLines = 1,
-                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             },
                             modifier = Modifier.testTag(if (isGoals) "add_goal_fab" else "add_tracker_fab"),
@@ -300,7 +277,7 @@ fun TempoApp(
                     }
                 },
                 bottomBar = {
-                    if (!useRail) {
+                    if (!hasSideNav) {
                         ShortNavigationBar {
                             TempoTab.entries.forEach { tab ->
                                 val selected = tab == currentTab
@@ -402,6 +379,99 @@ fun TempoApp(
                 }
             }
         }
+
+        when {
+            useDrawer -> {
+                PermanentNavigationDrawer(
+                    drawerContent = {
+                        PermanentDrawerSheet(
+                            windowInsets = WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Vertical + WindowInsetsSides.Start,
+                            ),
+                            modifier = Modifier.width(240.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                            )
+                            TempoTab.entries.forEach { tab ->
+                                val selected = tab == currentTab
+                                NavigationDrawerItem(
+                                    selected = selected,
+                                    onClick = {
+                                        if (!selected) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            currentTab = tab
+                                        }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .padding(horizontal = 12.dp)
+                                        .testTag(tab.testTag),
+                                )
+                            }
+                        }
+                    },
+                ) {
+                    mainScaffold(Modifier.fillMaxSize())
+                }
+            }
+            useRail -> {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    NavigationRail(
+                        windowInsets = WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Vertical + WindowInsetsSides.Start,
+                        ),
+                        modifier = Modifier.fillMaxHeight(),
+                    ) {
+                        TempoTab.entries.forEach { tab ->
+                            val selected = tab == currentTab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = {
+                                    if (!selected) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        currentTab = tab
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = null,
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(tab.labelRes),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                alwaysShowLabel = true,
+                                modifier = Modifier.testTag(tab.testTag),
+                            )
+                        }
+                    }
+                    mainScaffold(Modifier.weight(1f))
+                }
+            }
+            else -> {
+                mainScaffold(Modifier.fillMaxSize())
+            }
+        }
     }
 
     if (showSleepInfoSheet) {
@@ -440,7 +510,7 @@ fun TempoApp(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     Text(

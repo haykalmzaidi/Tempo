@@ -2,6 +2,7 @@ package com.example.ui.records
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -38,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -101,34 +103,80 @@ fun RecordsScreen(
                         .fillMaxWidth()
                         .padding(bottom = 8.dp),
                 ) {
-                    Row(
+                    val activeGoalsLabel = stringResource(R.string.records_summary_active_goals)
+                    val completedGoalsLabel = stringResource(R.string.records_summary_completed_goals)
+                    val trackersLabel = stringResource(R.string.records_summary_trackers)
+                    val avgSleepLabel = stringResource(R.string.records_summary_avg_sleep_start)
+                    val avgSleepValue = summary.averageSleepStartMinuteOfDay?.let {
+                        DateTimeUtils.formatMinuteOfDay(context, it)
+                    } ?: stringResource(R.string.value_no_data)
+                    val fontScale = LocalDensity.current.fontScale
+
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        MetricColumn(
-                            label = stringResource(R.string.records_summary_active_goals),
-                            value = summary.activeGoals.toString(),
-                            modifier = Modifier.weight(1f),
-                        )
-                        MetricColumn(
-                            label = stringResource(R.string.records_summary_completed_goals),
-                            value = summary.completedGoals.toString(),
-                            modifier = Modifier.weight(1f),
-                        )
-                        MetricColumn(
-                            label = stringResource(R.string.records_summary_trackers),
-                            value = summary.trackerCount.toString(),
-                            modifier = Modifier.weight(1f),
-                        )
-                        MetricColumn(
-                            label = stringResource(R.string.records_summary_avg_sleep_start),
-                            value = summary.averageSleepStartMinuteOfDay?.let {
-                                DateTimeUtils.formatMinuteOfDay(context, it)
-                            } ?: stringResource(R.string.value_no_data),
-                            modifier = Modifier.weight(1f),
-                        )
+                        if (maxWidth < 360.dp || fontScale >= 1.3f) {
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    MetricColumn(
+                                        label = activeGoalsLabel,
+                                        value = summary.activeGoals.toString(),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    MetricColumn(
+                                        label = completedGoalsLabel,
+                                        value = summary.completedGoals.toString(),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    MetricColumn(
+                                        label = trackersLabel,
+                                        value = summary.trackerCount.toString(),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    MetricColumn(
+                                        label = avgSleepLabel,
+                                        value = avgSleepValue,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                MetricColumn(
+                                    label = activeGoalsLabel,
+                                    value = summary.activeGoals.toString(),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MetricColumn(
+                                    label = completedGoalsLabel,
+                                    value = summary.completedGoals.toString(),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MetricColumn(
+                                    label = trackersLabel,
+                                    value = summary.trackerCount.toString(),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MetricColumn(
+                                    label = avgSleepLabel,
+                                    value = avgSleepValue,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -359,7 +407,8 @@ private fun MetricColumn(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

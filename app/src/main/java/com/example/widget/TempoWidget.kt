@@ -38,6 +38,7 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.wrapContentHeight
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -321,7 +322,7 @@ private fun TrackerWidgetContent(state: TrackerWidgetState?) {
                                 state.startedAtMillis,
                                 foreground,
                             ),
-                            modifier = GlanceModifier.fillMaxWidth().height(36.dp),
+                            modifier = GlanceModifier.fillMaxWidth().wrapContentHeight(),
                         )
                     } else {
                         Text(
@@ -484,7 +485,7 @@ private fun SleepWidgetContent(state: SleepWidgetState) {
                             session.trackingStartMillis,
                             foreground,
                         ),
-                        modifier = GlanceModifier.fillMaxWidth().height(36.dp),
+                        modifier = GlanceModifier.fillMaxWidth().wrapContentHeight(),
                     )
                 } else {
                     Text(
